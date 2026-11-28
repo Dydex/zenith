@@ -1435,43 +1435,6 @@ export const zenithHookAbi = [
   },
   {
     "type": "function",
-    "name": "sleeveSalt",
-    "inputs": [
-      {
-        "name": "sleeveId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "stateMutability": "pure"
-  },
-  {
-    "type": "function",
-    "name": "totalIdle",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "total0",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "total1",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "totalShares",
     "inputs": [
       {
@@ -1796,6 +1759,11 @@ export const zenithHookAbi = [
   },
   {
     "type": "error",
+    "name": "NoControl",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NotBonded",
     "inputs": []
   },
@@ -1832,6 +1800,11 @@ export const zenithHookAbi = [
   {
     "type": "error",
     "name": "PoolNotBound",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PriceMoved",
     "inputs": []
   },
   {
@@ -1957,6 +1930,19 @@ export const zenithSettlerAbi = [
   },
   {
     "type": "function",
+    "name": "BREAKER_BPS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "SHARE_BPS",
     "inputs": [],
     "outputs": [
@@ -2024,6 +2010,30 @@ export const zenithSettlerAbi = [
   },
   {
     "type": "function",
+    "name": "breakers",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "peak",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "passive",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "forceClose",
     "inputs": [
       {
@@ -2069,6 +2079,25 @@ export const zenithSettlerAbi = [
   },
   {
     "type": "function",
+    "name": "observe",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "due",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "poolManager",
     "inputs": [],
     "outputs": [
@@ -2100,6 +2129,38 @@ export const zenithSettlerAbi = [
   },
   {
     "type": "function",
+    "name": "rebalance",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "relativeValue",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "release",
     "inputs": [
       {
@@ -2115,6 +2176,19 @@ export const zenithSettlerAbi = [
         "internalType": "uint256"
       }
     ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "resume",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
@@ -2161,6 +2235,38 @@ export const zenithSettlerAbi = [
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "trip",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "unbalanced",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -2291,6 +2397,19 @@ export const zenithSettlerAbi = [
   },
   {
     "type": "event",
+    "name": "Resumed",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "Settled",
     "inputs": [
       {
@@ -2327,6 +2446,46 @@ export const zenithSettlerAbi = [
     "anonymous": false
   },
   {
+    "type": "event",
+    "name": "Tripped",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "relative",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "peak",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "AlreadyPassive",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "Balanced",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "CannotResume",
+    "inputs": []
+  },
+  {
     "type": "error",
     "name": "InsufficientBond",
     "inputs": []
@@ -2339,6 +2498,11 @@ export const zenithSettlerAbi = [
   {
     "type": "error",
     "name": "NotPoolManager",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotTripping",
     "inputs": []
   },
   {
@@ -2428,24 +2592,6 @@ export const zenithKeeperAbi = [
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "checkBond",
-    "inputs": [
-      {
-        "name": "reactive",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "sleeveId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -2568,13 +2714,19 @@ export const zenithKeeperAbi = [
         "internalType": "uint256"
       },
       {
-        "name": "released",
+        "name": "tripped",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
       },
       {
         "name": "closed",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "released",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -2647,11 +2799,6 @@ export const zenithReactiveAbi = [
         "internalType": "uint256"
       },
       {
-        "name": "_hook",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
         "name": "_cronTopic",
         "type": "uint256",
         "internalType": "uint256"
@@ -2685,19 +2832,6 @@ export const zenithReactiveAbi = [
         "name": "",
         "type": "address",
         "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "SLEEVE_FUNDED_TOPIC",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -2744,19 +2878,6 @@ export const zenithReactiveAbi = [
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "hook",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
       }
     ],
     "stateMutability": "view"
@@ -2877,6 +2998,19 @@ export const zenithReactiveAbi = [
   },
   {
     "type": "function",
+    "name": "retire",
+    "inputs": [
+      {
+        "name": "to",
+        "type": "address",
+        "internalType": "address payable"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setKeeper",
     "inputs": [
       {
@@ -2928,6 +3062,25 @@ export const zenithReactiveAbi = [
         "type": "address",
         "indexed": false,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "Retired",
+    "inputs": [
+      {
+        "name": "to",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false

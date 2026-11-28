@@ -11,12 +11,15 @@ describe.runIf(import.meta.env.LIVE ?? (globalThis as { process?: { env: Record<
     expect(s.sleeves.length).toBeGreaterThanOrEqual(2);
     expect(s.sleeves[0].ranges.length).toBe(1); // the control's full-range position
     expect(s.sleeves[1].bonded).toBe(true);
+    expect(s.breakerBps).toBe(500n);
+    expect(s.sleeves[1].breaker!.passive).toBe(false);
+    expect(s.sleeves[1].breaker!.relative > 0n).toBe(true);
     expect(s.sqrtPriceX96 > 0n).toBe(true);
     console.log({
       block: s.block,
       tick: s.tick,
       openTick: s.openTick,
-      sleeves: s.sleeves.map((x) => ({ id: x.id, ranges: x.ranges.length, value: x.value, excess: x.score.excess })),
+      sleeves: s.sleeves.map((x) => ({ id: x.id, ranges: x.ranges.length, value: x.value, excess: x.score.excess, breaker: x.breaker })),
       keeper: s.keeperBalance,
     });
   }, 60_000);

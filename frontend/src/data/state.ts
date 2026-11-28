@@ -50,6 +50,16 @@ export interface Sleeve {
   };
   bonded?: boolean;
   value?: bigint;
+  /** Circuit breaker; absent for the control. */
+  breaker?: {
+    /** Best value per share against the control's, 1e18 = level. Zero until first observed. */
+    peak: bigint;
+    passive: boolean;
+    /** Value per share against the control's now, 1e18 = level. Zero while either sleeve is empty. */
+    relative: bigint;
+    /** A passive sleeve still holding more than the breaker's share of its value idle. */
+    unbalanced: boolean;
+  };
 }
 
 export interface ZenithState {
@@ -65,6 +75,7 @@ export interface ZenithState {
   period: bigint;
   shareBps: bigint;
   bondBps: bigint;
+  breakerBps: bigint;
   sleeves: Sleeve[];
   keeperBalance: bigint;
 }
@@ -85,12 +96,14 @@ export async function readState(): Promise<ZenithState> {
       { ...hook, functionName: "PERIOD" },
       { ...settler, functionName: "SHARE_BPS" },
       { ...settler, functionName: "BOND_BPS" },
+      { ...settler, functionName: "BREAKER_BPS" },
     ],
   });
-  const [slot0Word, liquidityWord, open, count, controlIndex, controlIndexStart, period, shareBps, bondBps] = head as [
+  const [slot0Word, liquidityWord, open, count, controlIndex, controlIndexStart, period, shareBps, bondBps, breakerBps] = head as [
     `0x${string}`,
     `0x${string}`,
     readonly [bigint, number],
+    bigint,
     bigint,
     bigint,
     bigint,
@@ -112,11 +125,18 @@ export async function readState(): Promise<ZenithState> {
       { ...settler, functionName: "accounts", args: [id] },
       { ...settler, functionName: "isBonded", args: [id] },
       { ...settler, functionName: "sleeveValue", args: [id] },
+      { ...settler, functionName: "breakers", args: [id] },
+      { ...settler, functionName: "relativeValue", args: [id] },
+      { ...settler, functionName: "unbalanced", args: [id] },
     ]),
   });
+  const PER = 10;
 
   const sleeves: Sleeve[] = ids.map((id, i) => {
-    const [s, ranges, score, totalShares, account, bonded, value] = perSleeve.slice(i * 7, i * 7 + 7) as never as [
+    const [s, ranges, score, totalShares, account, bonded, value, breaker, relative, unbalanced] = perSleeve.slice(
+      i * PER,
+      i * PER + PER,
+    ) as never as [
       { curator: Address; idle0: bigint; idle1: bigint; fees0: bigint; fees1: bigint },
       readonly { tickLower: number; tickUpper: number; liquidity: bigint }[],
       Sleeve["score"],
@@ -124,6 +144,9 @@ export async function readState(): Promise<ZenithState> {
       readonly [bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint],
       boolean,
       bigint,
+      readonly [bigint, boolean],
+      bigint,
+      boolean,
     ];
     const [bond, cumulative, highWater, lowWater, feeOwed, pending, lastRelease, releaseEnd] = account;
     const isControl = id === 0n;
@@ -140,6 +163,7 @@ export async function readState(): Promise<ZenithState> {
       account: isControl ? undefined : { bond, cumulative, highWater, lowWater, feeOwed, pending, lastRelease, releaseEnd },
       bonded: isControl ? undefined : bonded,
       value,
+      breaker: isControl ? undefined : { peak: breaker[0], passive: breaker[1], relative, unbalanced },
     };
   });
 
@@ -158,6 +182,7 @@ export async function readState(): Promise<ZenithState> {
     period,
     shareBps,
     bondBps,
+    breakerBps,
     sleeves,
     keeperBalance,
   };
