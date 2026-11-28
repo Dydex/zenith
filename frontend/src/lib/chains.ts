@@ -15,13 +15,19 @@ export const lasna = defineChain({
   testnet: true,
 });
 
-/** Public node first: the official endpoint rate-limits bursts. Both allow browser requests. */
+/**
+ * Public node first: the official endpoint rate-limits bursts. Both allow browser requests. VITE_UNICHAIN_RPC points
+ * the app at another node instead, such as a local anvil fork for a demo where time can be moved forward.
+ */
+const override = import.meta.env.VITE_UNICHAIN_RPC as string | undefined;
 export const unichainClient = createPublicClient({
   chain: unichain,
-  transport: fallback([
-    http("https://unichain-sepolia-rpc.publicnode.com", { batch: true }),
-    http("https://sepolia.unichain.org", { batch: true }),
-  ]),
+  transport: override
+    ? http(override, { batch: true })
+    : fallback([
+        http("https://unichain-sepolia-rpc.publicnode.com", { batch: true }),
+        http("https://sepolia.unichain.org", { batch: true }),
+      ]),
   batch: { multicall: true },
 });
 
