@@ -301,9 +301,9 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
     }
 
     /// @notice Moves more of a passive sleeve's idle tokens into its full-range position. The swap that rebalances a
-    /// sleeve is limited to 29 ticks of price movement, so a one-sided sleeve in a thin pool may take several steps;
-    /// anyone can take one while more than BREAKER_BPS of the sleeve's value is idle, and the keeper does on every
-    /// tick, letting arbitrage restore the price in between.
+    /// sleeve starts within 30 ticks of the block-open price and moves the price at most 100 ticks, so a one-sided
+    /// sleeve in a thin pool may take several steps; anyone can take one while more than BREAKER_BPS of the sleeve's
+    /// value is idle, and the keeper does on every tick, letting arbitrage restore the price in between.
     function rebalance(uint256 sleeveId) external {
         if (!breakers[sleeveId].passive || !unbalanced(sleeveId)) revert Balanced();
         hook.settle(sleeveId, 0, address(0), true);
