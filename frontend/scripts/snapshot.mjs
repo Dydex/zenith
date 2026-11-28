@@ -6,7 +6,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { encodeAbiParameters, keccak256 } from "viem";
+import { createPublicClient, encodeAbiParameters, http, keccak256, parseAbi } from "viem";
+import { unichainSepolia } from "viem/chains";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -83,8 +84,68 @@ async function main() {
     console.log(`${stream.source}: ${logs[stream.source].length} logs`);
     await sleep(500);
   }
-  writeFileSync(target, JSON.stringify({ toBlock, logs }) + "\n");
+  let samples;
+  try {
+    samples = await sampleSeries(toBlock);
+    console.log(`series: ${samples.length} samples`);
+  } catch (e) {
+    samples = previousSamples();
+    console.error(`series not refreshed (${e.message}); kept ${samples.length} samples`);
+  }
+  writeFileSync(target, JSON.stringify({ toBlock, logs, samples }) + "\n");
   console.log(`wrote ${target} up to block ${toBlock}`);
+}
+
+// Each curator sleeve's value per share against the control's, and the best the breaker has recorded, sampled
+// through the deployment's life. The official RPC keeps old state; the public node prunes it.
+const ARCHIVE = "https://sepolia.unichain.org";
+const MAX_SAMPLES = 400;
+const SLEEVES = [1n, 2n, 3n];
+const settlerAbi = parseAbi([
+  "function relativeValue(uint256) view returns (uint256)",
+  "function breakers(uint256) view returns (uint256 peak, bool passive)",
+]);
+
+function previousSamples() {
+  try {
+    const old = JSON.parse(readFileSync(target, "utf8"));
+    return Array.isArray(old.samples) ? old.samples : [];
+  } catch {
+    return [];
+  }
+}
+
+async function sampleSeries(toBlock) {
+  const client = createPublicClient({ chain: unichainSepolia, transport: http(ARCHIVE, { retryCount: 5 }) });
+  const head = await client.getBlock({ blockNumber: BigInt(toBlock) });
+  const start = zenith.block + 1;
+  const step = Math.max(60, Math.ceil((toBlock - start) / MAX_SAMPLES));
+  const samples = [];
+  for (let block = start; block <= toBlock; block += step) {
+    const results = await client.multicall({
+      blockNumber: BigInt(block),
+      allowFailure: true,
+      contracts: SLEEVES.flatMap((id) => [
+        { address: zenith.settler, abi: settlerAbi, functionName: "relativeValue", args: [id] },
+        { address: zenith.settler, abi: settlerAbi, functionName: "breakers", args: [id] },
+      ]),
+    });
+    const sleeves = {};
+    SLEEVES.forEach((id, i) => {
+      const relative = results[2 * i];
+      const breaker = results[2 * i + 1];
+      if (relative.status !== "success" || relative.result === 0n) return;
+      sleeves[String(id)] = {
+        relative: relative.result.toString(),
+        peak: breaker.status === "success" ? breaker.result[0].toString() : "0",
+        passive: breaker.status === "success" ? breaker.result[1] : false,
+      };
+    });
+    // Unichain Sepolia makes exactly one block a second.
+    samples.push({ block, time: Number(head.timestamp) - (toBlock - block), sleeves });
+    await sleep(120);
+  }
+  return samples;
 }
 
 main().catch((e) => {
