@@ -10,8 +10,15 @@ export const useZenith = () =>
 export const useLasna = () =>
   useQuery({ queryKey: ["lasna"], queryFn: readLasna, refetchInterval: 8000, staleTime: 4000 });
 
-export const useEvents = () =>
-  useQuery({ queryKey: ["events"], queryFn: () => eventLog.update(), refetchInterval: 6000, staleTime: 3000 });
+export function useEvents(latest: { number: bigint; timestamp: bigint } | undefined) {
+  return useQuery({
+    queryKey: ["events", latest?.number.toString()],
+    queryFn: () => eventLog.update(latest!),
+    enabled: latest !== undefined,
+    placeholderData: (previous) => previous,
+    staleTime: Infinity,
+  });
+}
 
 export function useUser(user: Address | undefined, sleeveCount: number | undefined) {
   return useQuery({

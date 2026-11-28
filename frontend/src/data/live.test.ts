@@ -5,7 +5,7 @@ import { deployment } from "../generated/deployment";
 import { eventLog } from "../lib/events";
 import { readLasna, readState } from "./state";
 
-describe.runIf(process.env.LIVE)("live deployment", () => {
+describe.runIf(import.meta.env.LIVE ?? (globalThis as { process?: { env: Record<string, string> } }).process?.env.LIVE)("live deployment", () => {
   it("reads the pool, the control and the curator sleeves", async () => {
     const s = await readState();
     expect(s.sleeves.length).toBeGreaterThanOrEqual(2);
@@ -28,7 +28,8 @@ describe.runIf(process.env.LIVE)("live deployment", () => {
   }, 60_000);
 
   it("loads every Zenith event", async () => {
-    const events = await eventLog.update();
+    const s = await readState();
+    const events = await eventLog.update({ number: s.block, timestamp: s.timestamp });
     const names = events.reduce<Record<string, number>>((m, e) => ({ ...m, [`${e.source}.${e.eventName}`]: (m[`${e.source}.${e.eventName}`] ?? 0) + 1 }), {});
     console.log(names);
     expect(names["keeper.Swept"]).toBeGreaterThan(0);

@@ -1,16 +1,17 @@
-import { decodeEventLog, hexToBigInt, type Abi, type Address, type Hex } from "viem";
+import { decodeEventLog, hexToBigInt, toHex, type Abi, type Address, type Hex } from "viem";
 
 import { poolManagerAbi, zenithHookAbi, zenithKeeperAbi, zenithSettlerAbi } from "../generated/abis";
 import { deployment } from "../generated/deployment";
+import history from "../generated/history.json";
+import { unichainClient } from "./chains";
 import { poolId } from "./pool";
 
 /**
- * Event history comes from Blockscout's Unichain Sepolia API: free, keyless, open to browsers, and archival.
- * The public RPC prunes old logs, and the official one rate-limits bursts, so neither can rebuild a pool's history.
+ * Zenith's events: a snapshot taken at build time from Blockscout's archive (scripts/snapshot.mjs), then new blocks
+ * polled live from the RPC. The public RPC prunes old logs and Blockscout rate-limits polling, so each does the part
+ * it is good at.
  */
-const BLOCKSCOUT = "https://unichain-sepolia.blockscout.com/api";
-/** Blockscout returns at most this many logs per request; a full page means there may be more. */
-const PAGE = 1000;
+const CHUNK = 50_000n;
 
 export type Source = "hook" | "settler" | "keeper" | "pool";
 
@@ -21,6 +22,7 @@ export interface ChainEvent {
   blockNumber: bigint;
   logIndex: number;
   transactionHash: Hex;
+  /** Seconds since the epoch. Unichain Sepolia makes exactly one block a second. */
   timestamp: number;
 }
 
@@ -28,7 +30,7 @@ interface Stream {
   source: Source;
   abi: Abi;
   address: Address;
-  topic1?: Hex;
+  topics?: (Hex | null)[];
   from: bigint;
 }
 
@@ -36,90 +38,97 @@ const streams: Stream[] = [
   { source: "hook", abi: zenithHookAbi as Abi, address: deployment.unichain.hook, from: BigInt(deployment.unichain.deployBlock) },
   { source: "settler", abi: zenithSettlerAbi as Abi, address: deployment.unichain.settler, from: BigInt(deployment.unichain.deployBlock) },
   { source: "keeper", abi: zenithKeeperAbi as Abi, address: deployment.unichain.keeper, from: BigInt(deployment.unichain.keeperBlock) },
-  { source: "pool", abi: poolManagerAbi as Abi, address: deployment.unichain.poolManager, topic1: poolId, from: BigInt(deployment.unichain.deployBlock) },
+  { source: "pool", abi: poolManagerAbi as Abi, address: deployment.unichain.poolManager, topics: [null, poolId], from: BigInt(deployment.unichain.deployBlock) },
 ];
 
 interface RawLog {
   blockNumber: Hex;
   logIndex: Hex;
   transactionHash: Hex;
-  timeStamp: Hex;
   data: Hex;
-  topics: (Hex | null)[];
+  topics: Hex[];
 }
 
-async function fetchPage(stream: Stream, from: bigint): Promise<RawLog[]> {
-  const url = new URL(BLOCKSCOUT);
-  url.search = new URLSearchParams({
-    module: "logs",
-    action: "getLogs",
-    fromBlock: from.toString(),
-    toBlock: "latest",
-    address: stream.address,
-    ...(stream.topic1 ? { topic1: stream.topic1 } : {}),
-  }).toString();
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Blockscout ${response.status}`);
-  const body = (await response.json()) as { message: string; result: RawLog[] | string | null };
-  if (Array.isArray(body.result)) return body.result;
-  if (body.message === "No logs found" || body.result === null) return [];
-  throw new Error(`Blockscout: ${body.message}`);
-}
-
-function decode(stream: Stream, raw: RawLog): ChainEvent | null {
+function decode(stream: Stream, raw: RawLog, timestamp: (block: bigint) => number): ChainEvent | null {
   try {
-    const topics = raw.topics.filter((t): t is Hex => t !== null) as [Hex, ...Hex[]];
-    const { eventName, args } = decodeEventLog({ abi: stream.abi, data: raw.data, topics });
+    const { eventName, args } = decodeEventLog({ abi: stream.abi, data: raw.data, topics: raw.topics as [Hex, ...Hex[]] });
+    const blockNumber = hexToBigInt(raw.blockNumber);
     return {
       source: stream.source,
-      eventName: eventName as string,
+      eventName: String(eventName),
       args: (args ?? {}) as Record<string, unknown>,
-      blockNumber: hexToBigInt(raw.blockNumber),
+      blockNumber,
       logIndex: Number(hexToBigInt(raw.logIndex)),
       transactionHash: raw.transactionHash,
-      timestamp: Number(hexToBigInt(raw.timeStamp)),
+      timestamp: timestamp(blockNumber),
     };
   } catch {
-    return null; // an event this app does not know about
+    return null; // an event this app does not use
   }
 }
 
 const key = (e: ChainEvent) => `${e.transactionHash}:${e.logIndex}`;
 
-/** Every Zenith event so far, fetched once and then only from the last block seen. */
 class EventLog {
   private events: ChainEvent[] = [];
   private seen = new Set<string>();
-  private next = new Map<Source, bigint>(streams.map((s) => [s.source, s.from]));
+  private next = new Map<Source, bigint>();
+  private anchor: { block: bigint; timestamp: number } | null = null;
 
-  async update(): Promise<ChainEvent[]> {
-    const fresh = await Promise.all(streams.map((s) => this.pull(s)));
-    const added = fresh.flat().filter((e) => !this.seen.has(key(e)));
-    if (added.length > 0) {
-      for (const e of added) this.seen.add(key(e));
-      this.events = [...this.events, ...added].sort((a, b) =>
+  constructor() {
+    const snapshotEnd = BigInt(history.toBlock);
+    for (const stream of streams) {
+      const start = snapshotEnd >= stream.from ? snapshotEnd + 1n : stream.from;
+      this.next.set(stream.source, start);
+    }
+  }
+
+  private timestamp = (block: bigint) =>
+    this.anchor ? this.anchor.timestamp - Number(this.anchor.block - block) : 0;
+
+  /** Loads the snapshot once, then any blocks after it up to `latest`. */
+  async update(latest: { number: bigint; timestamp: bigint }): Promise<ChainEvent[]> {
+    const first = this.anchor === null;
+    this.anchor = { block: latest.number, timestamp: Number(latest.timestamp) };
+    const added: ChainEvent[] = [];
+    if (first) {
+      const snapshot = history.logs as Record<Source, RawLog[]>;
+      for (const stream of streams) {
+        for (const raw of snapshot[stream.source] ?? []) {
+          const e = decode(stream, raw, this.timestamp);
+          if (e) added.push(e);
+        }
+      }
+    }
+    for (const stream of streams) {
+      const from = this.next.get(stream.source)!;
+      if (from > latest.number) continue;
+      for (const raw of await this.fetchRange(stream, from, latest.number)) {
+        const e = decode(stream, raw, this.timestamp);
+        if (e) added.push(e);
+      }
+      this.next.set(stream.source, latest.number + 1n);
+    }
+    const fresh = added.filter((e) => !this.seen.has(key(e)));
+    if (fresh.length > 0) {
+      for (const e of fresh) this.seen.add(key(e));
+      this.events = [...this.events, ...fresh].sort((a, b) =>
         a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1,
       );
     }
     return this.events;
   }
 
-  private async pull(stream: Stream): Promise<ChainEvent[]> {
-    const found: ChainEvent[] = [];
-    let from = this.next.get(stream.source)!;
-    for (;;) {
-      const page = await fetchPage(stream, from);
-      for (const raw of page) {
-        const e = decode(stream, raw);
-        if (e) found.push(e);
-      }
-      if (page.length < PAGE) break;
-      // A full page: continue from its last block (duplicates are dropped by key).
-      from = hexToBigInt(page[page.length - 1].blockNumber);
+  private async fetchRange(stream: Stream, from: bigint, to: bigint): Promise<RawLog[]> {
+    const found: RawLog[] = [];
+    for (let start = from; start <= to; start += CHUNK) {
+      const end = start + CHUNK - 1n < to ? start + CHUNK - 1n : to;
+      const logs = await unichainClient.request({
+        method: "eth_getLogs",
+        params: [{ address: stream.address, topics: stream.topics as never, fromBlock: toHex(start), toBlock: toHex(end) }],
+      });
+      found.push(...(logs as unknown as RawLog[]));
     }
-    const last = found.length > 0 ? found[found.length - 1].blockNumber : from - 1n;
-    // Re-read the last block next time, in case it was still being indexed.
-    this.next.set(stream.source, last > from ? last : from);
     return found;
   }
 }
