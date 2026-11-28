@@ -4,18 +4,18 @@
 
 Zenith is a Uniswap v4 hook for curated liquidity. Depositors fund sleeves in a shared pool. A curator posts a bond and a liquidity shape, and the hook runs that shape with the sleeve's capital. The curator never holds the money. Next to every curator sits a passive control sleeve: full-range liquidity that nobody touches, facing the same swaps in the same pool. Each period, the hook measures how much better or worse the curator did than the control would have done with the same liquidity. At a new high, the curator earns 20% of that excess; at a new low, 20% of the shortfall is taken from its bond and paid to its depositors.
 
-Depositors get a curator whose pay depends on market-making skill, measured against a benchmark nobody can move, and whose mistakes are partly paid for by its own bond. Curators get capital without raising a fund, and a track record that can only come from skill. The settlement runs itself: Reactive Network calls it on a schedule, with no keeper bot.
+Depositors get a curator whose pay depends on market-making skill, measured against a benchmark nobody can move, and whose mistakes are partly paid for by its own bond. If a sleeve falls 5% below the best it has done against the control, a circuit breaker moves it to passive full range and locks its curator out. Curators get capital without raising a fund, and a track record that luck alone cannot build over time. The settlement runs itself: Reactive Network calls it on a schedule, with no keeper bot.
 
-Measured on mainnet, six managed Uniswap v3 vaults showed no significant skill over a passive LP, and at least four of them still took a cut of every fee. Zenith pays only for the part that is skill.
+Measured on mainnet, six managed Uniswap v3 vaults showed no significant skill over a passive LP, and at least four of them still took a cut of every fee. Zenith pays only for measured excess over a passive twin.
 
 | | |
 | --- | --- |
 | Theme | UHI-11, Active Management and Curated Liquidity |
-| Network | Unichain Sepolia, hook [`0x8EFc0b2F3E00722a9b8e653367252c720f446080`](https://sepolia.uniscan.xyz/address/0x8EFc0b2F3E00722a9b8e653367252c720f446080), verified on Sourcify |
-| Partner | Reactive Network, live on Reactive Lasna: Cron callbacks reach the keeper on chain ([first one](https://sepolia.uniscan.xyz/tx/0x2637218a8d85105c0a4e486d37382e19fec6d99f2110b1a47a7f591e584e3a4f)) |
+| Network | Unichain Sepolia, hook [`0x3940dC087ed6Dd8506b7edE8660283dA6081e080`](https://sepolia.uniscan.xyz/address/0x3940dC087ed6Dd8506b7edE8660283dA6081e080), verified on Sourcify |
+| Partner | Reactive Network, live on Reactive Lasna: Cron callbacks reach the keeper on chain ([first one](https://sepolia.uniscan.xyz/tx/0xda9e3d0527d501c40119349f66766d8132002e495ace1d2ba61d923f583eaacc)) |
 | Contracts | Hook, settler, maths library, keeper and reactive contract, every one under the 24 KB limit |
-| Tests | 91 tests, including 6 invariants, 6 attack scenarios, twin-position fee tests and gas measurements; 14 planted bugs, all caught |
-| Evidence | A study of 57 mainnet vaults, and an attack on six scoring rules with mainnet data that chose Zenith's ([`evidence/`](evidence/)) |
+| Tests | 112 tests, including 6 invariants, 13 attack tests, 9 circuit-breaker tests, twin-position fee tests and gas measurements; 23 planted bugs, all caught |
+| Evidence | A study of 57 mainnet vaults, an attack on six scoring rules with mainnet data that chose Zenith's, and a replay of the circuit breaker on six of those vaults ([`evidence/`](evidence/)) |
 | Frontend | Not built yet. Everything below can be checked on chain or with `forge test` |
 
 ---
@@ -63,7 +63,7 @@ The rule was chosen by attacking six candidates with strategies that use only pa
 | Volatility timing | -0.031 (t -0.5) | -0.333 (t -3.6) |
 | **60% foresight (real skill)** | **+0.745 (t +4.7)** | +0.383 (t +3.8) |
 
-No history-only strategy scored above |t| = 1.2, and the one strategy with real information stood out. Skill still takes many periods to show, and a single week can be lucky. So settlement is symmetric: a curator is paid on new highs of cumulative excess and slashed on new lows, so pure luck pays a curator nothing on average, and the bond, not the depositor, pays for a bad run.
+No history-only strategy scored above |t| = 1.2, and the one strategy with real information stood out. Skill still takes many periods to show, and a single week can be lucky. So settlement is symmetric: a curator is paid on new highs of cumulative excess and slashed on new lows, so pure luck pays a curator nothing on average, and the bond repays depositors 20% of a bad run's measured shortfall, up to the size of the bond.
 
 ---
 
@@ -82,7 +82,8 @@ flowchart LR
     P1 -- holdings at every checkpoint --> SC{Score vs control}
     P0 --> SC
     R[Reactive Lasna, Cron tick] -- callback --> K[ZenithKeeper]
-    K -- settle, release, close --> ST
+    K -- settle, trip, close, rebalance, release --> ST
+    ST -- trip or close: full range, curator locked out --> S1
     ST -- fee on new high --> C
     ST -- slash on new low, released over a week --> S1
 ```
@@ -99,9 +100,11 @@ flowchart LR
 
 computed from actual holdings at every checkpoint. Putting liquidity in before a profitable stretch scores; putting it in before a loss costs.
 
-**Settlement.** Every 7 days, [`ZenithSettler`](src/ZenithSettler.sol) closes the sleeve's period and adds its excess to a running total. If the total reaches a new high, the curator is paid 20% of the gain from the sleeve's token1. If it reaches a new low, 20% of the drop is taken from the bond and released to the sleeve's depositors evenly over the next week. Gaining and giving back the same amount is neither paid twice nor slashed. A sleeve whose bond falls below 5% of its value can be closed by anyone: its liquidity is removed, and only the curator, re-bonded, can deploy it again.
+**Settlement.** Every 7 days, [`ZenithSettler`](src/ZenithSettler.sol) closes the sleeve's period and adds its excess to a running total. If the total reaches a new high, the curator is paid 20% of the gain from the sleeve's token1. If it reaches a new low, 20% of the drop is taken from the bond and released to the sleeve's depositors evenly over the next week. Both are capped at the bond, so a curator can win at most what it has at stake; without the cap, a curator's downside would stop at its bond while its upside did not, and gambling with depositors' money would pay on average. Gaining and giving back the same amount is neither paid twice nor slashed. A sleeve whose bond falls below 5% of its value can be closed by anyone: it is moved to full range, and its curator is locked out until it bonds again and resumes.
 
-**Automation.** [`ZenithReactive`](src/ZenithReactive.sol) on Reactive Lasna subscribes to a Cron tick and to the hook's `SleeveFunded` event on Unichain Sepolia. On each tick it asks Reactive to call [`ZenithKeeper`](src/ZenithKeeper.sol), which settles every sleeve whose period is over, releases vested slashes and closes any sleeve whose bond falls short. On a deposit it asks the keeper to check that sleeve's bond at once, since a bigger sleeve needs a bigger bond. Everything the keeper does is also a public function, so Zenith keeps working if Reactive stops.
+**The circuit breaker.** The score pays a curator for timing, not for the price exposure its range takes on, so a curator can leave depositors far behind a passive LP without the score noticing. The settler therefore also tracks each sleeve's value per share against the control's, at the block-open price and including fees not yet collected. Deposits and withdrawals move neither, so the ratio moves only with how the sleeve performs. It records the best the ratio has reached, and once the ratio falls 5% below that best, anyone can trip the breaker; the keeper does on its next tick. The sleeve is then moved to full range and its curator is locked out: it cannot reshape, and nobody can deposit, but depositors can always leave. Pay does not change. The breaker limits how far depositors can fall behind; it never decides what the curator is paid.
+
+**Automation.** [`ZenithReactive`](src/ZenithReactive.sol) on Reactive Lasna subscribes to a Cron tick. On each tick it asks Reactive to call [`ZenithKeeper`](src/ZenithKeeper.sol) on Unichain Sepolia, which visits every sleeve and does one thing for each, in this order: settles it if its period is over, trips its breaker if it is 5% behind its best, closes it if its bond falls short, takes a rebalancing step if it is passive and still lopsided, or releases its vested slash. Checking the breaker also records the sleeve's best against the control. Everything the keeper does is also a public function, so Zenith keeps working if Reactive stops.
 
 ---
 
@@ -127,11 +130,14 @@ In [`test/ZenithAttacks.t.sol`](test/ZenithAttacks.t.sol), a curator that has cu
 
 Inside the block, the push earns nothing; the lower score is the fees the push itself paid. The last row is what the clamp prevents: to get it, a push must survive a whole block open to arbitrage. Bonds use the same price, so a push can neither force-close a bonded sleeve nor let an under-bonded curator shape.
 
-### Two attacks our own tests found
+### Five attacks our own tests found
 
-We attacked Zenith's rules before deploying them, and two attacks worked:
+We attacked Zenith's own rules, and five attacks worked:
 
 - **Deposit sandwich.** Deposits used to land as idle tokens while buying shares of everything, positions included. Depositing ten times the sleeve just before a large swap and withdrawing just after took **91%** of the fees the existing depositor's positions earned. Deposits now add their share of liquidity to every range. The same attack now leaves the existing depositor exactly where it would be if the attacker had added that liquidity to the pool directly (200.0268 against 200.0268, 2 wei apart). A fuzz test over random shapes, prices and offers found and fixed a 3-wei overcharge on very large deposits along the way.
+- **Reshaping at a pushed price.** Found after the first deployment. A curator with its own liquidity outside Zenith pushes the price up through it, reshapes its sleeve into a narrow range just below the pushed price, and pushes the price back down through the sleeve. In one block, the sleeve's depositors lost **7.80 tokens**, 3.9% of the sleeve, and the curator came out **6.86** ahead, more than any slash would take back. Liquidity can now only be added while the price is within 30 ticks of the block's opening price, in a reshape, a deposit or a control redeploy. Removing liquidity is never blocked.
+- **Poking the control.** Anyone can checkpoint the control. Poking it at the far end of a price excursion gave the control a checkpoint the curator's sleeve did not get, so the excursion counted against the control and not the curator: a curator who never changed anything scored **+1.18 tokens** for one excursion, 20% of it payable from its depositors. Every checkpoint now values every sleeve, so each curator is compared with the control over exactly the same intervals, and the same excursion moves that score by 0.0036.
+- **Force-closing a curator with a deposit.** A sleeve's bond must cover 5% of its value, and a deposit grows the value. One deposit twenty times the sleeve made a curator bonded at twice the minimum look under-bonded, and anyone, the keeper included, could then force-close it and pull every depositor's liquidity out of the pool. A deposit into a managed sleeve now reverts if it would outgrow the curator's bond: the curator decides how big its sleeve can get by how much it bonds.
 - **Slash sandwich.** Settlement runs on a known schedule. Depositing heavily just before a slashing settlement and leaving just after would have taken about 90% of the compensation. Slashes are now released over the next week, as Yearn v3 vaults unlock profits, and an attacker who stays an hour takes **0.5%**.
 
 | Attack | Result |
@@ -140,30 +146,67 @@ We attacked Zenith's rules before deploying them, and two attacks worked:
 | Push the price to force-close a bonded sleeve | Fails inside the block |
 | Push the price to shape with too small a bond | Fails inside the block |
 | Wash-trade through one's own range | Raises the score by 3.38 and pays a fee of 0.68, but the curator ends 5.29 tokens poorer |
+| Poke the control at the far end of a price excursion | Moves a static curator's score by 0.0036, from 1.18 before the fix |
+| Reshape at a pushed price, then push it back through the sleeve | Refused inside the block; across blocks the move must survive a block of arbitrage |
+| Deposit or redeploy the control at a pushed price | Refused inside the block |
+| Deposit twenty times a sleeve, then force-close it | The deposit reverts; a bigger bond lets the sleeve grow |
 | Deposit sandwich around a large swap | Exactly as good as adding the liquidity directly |
 | Slash sandwich around a settlement | Takes 0.5% of the slash |
+| Spike the price to trip a sleeve's breaker | Fails inside the block: both values use the block-open price |
+| Sandwich the swap that rebalances a tripped sleeve | The swap only starts within 30 ticks of the block-open price and stops 100 ticks on |
 
 Every number is from the test of the same name. The full threat model, including what is argued but not tested, is in [`docs/threat-model.md`](docs/threat-model.md).
 
+### A breaker for the loss the score cannot see
+
+The score is built to ignore price exposure, so a curator can lose depositors money without scoring badly. The breaker watches value instead. Three details made it more than a threshold:
+
+- **A one-sided sleeve cannot simply go to full range.** A range the price has moved through holds only one token, and full range needs both. A tripped sleeve places what fits at full range, then swaps half of the rest through the pool. The swap only starts within 30 ticks of the block-open price and moves the price at most 100 ticks (about 1%), which bounds what a sandwich could take. In a thin pool the remainder waits for the next step: while more than 5% of the sleeve sits idle, anyone can take a step, the keeper does on every tick, and arbitrage restores the price in between.
+- **Fees not yet collected count.** The control collects its fees at every checkpoint, a curator's sleeve only at its own. Left out, a curator earning well would look behind the control and could trip. The settler reads each position's uncollected fees from the PoolManager, and the bond check uses the same valuation.
+- **It trips from the best, not the start.** A sleeve that gets ahead and then gives back 5% trips too, so a depositor who joined at the top is covered as well.
+
+A curator closed for a short bond can resume once it bonds again and is within 5% of its best. After a breaker trip, it can resume only when every depositor has left, which resets the breaker: depositors who took the loss are never handed back to the curator who made it.
+
+| Test, in [`test/ZenithBreaker.t.sol`](test/ZenithBreaker.t.sol) | Result |
+| --- | --- |
+| A curator bets one-sided below the price, and the price keeps falling | Depositors end at **0.892** of the control with the breaker, **0.858** without |
+| A sleeve 1.3% ahead of the control gives it back | Trips at 0.958, 5.4% below its best |
+| Twenty rounds of trading around a narrow range | Never trips |
+| A price spike inside the block | Cannot trip it |
+| A sleeve earning more fees than the control, before it collects them | Counted ahead of the control, not behind |
+| The rebalancing swap | Moves the price at most 100 ticks |
+
+The first row shows the breaker's limits. It did not hold the loss to 5%. The sleeve tripped about 5% behind, then walked into full range over several steps while the price kept falling, paying the pool's fee and price impact on the way. The breaker cuts a losing bet short; it does not guarantee 95% of passive.
+
+On mainnet, we replayed the six vaults of the study with the breaker, on daily samples and assuming a one-off rebalancing cost of 0.5% ([`evidence/BREAKER.md`](evidence/BREAKER.md)):
+
+| Breaker | Vaults better off than as they ran | Worst vault against passive |
+| --- | --: | --: |
+| 3% | 5 of 6 | -35.1% to -4.2% |
+| **5%, Zenith's** | **5 of 6** | **-35.1% to -8.3%** |
+| 10% | 4 of 6 | -35.1% to -16.2% |
+
+It has a cost. At 5%, the one vault that ran ahead of passive, `0x9ad8`, tripped late in its life and ends at -1.1% instead of +2.1%. The breaker compares total value, so it can also trip on bad luck. A 3% breaker did better on these six vaults, but six vaults are too few to tune on, and a tighter breaker trips more often on ordinary noise, each time paying for a rebalancing swap and locking out a curator.
+
 ### Fitting under 24 KB
 
-The hook holds every sleeve's positions, so its flows run in its own context. At 25.1 KB it was over the limit. Valuation and deposit maths moved into a linked library, `ZenithMath`, and bonds and settlement into a separate contract, `ZenithSettler`, which the hook trusts for one entry point. The settler is also what the automation calls.
+The hook holds every sleeve's positions, so its flows run in its own context. At 25.1 KB it was over the limit. Valuation and deposit maths moved into a linked library, `ZenithMath`, and bonds, settlement and the circuit breaker into a separate contract, `ZenithSettler`, which the hook trusts for one entry point. The settler is also what the automation calls. The breaker's rebalancing swap pushed the hook over again. The swap now lives in the library as an external function, which runs in the hook's own context, and the hook is compiled for size, at 200 optimizer runs.
 
 | Contract | Runtime size | Compiler |
 | --- | --: | --- |
-| `ZenithHook` | 24,314 B | 0.8.26 |
-| `ZenithSettler` | 9,023 B | 0.8.26 |
-| `ZenithKeeper` | 4,630 B | 0.8.30 |
-| `ZenithMath` | 2,785 B | 0.8.26 |
-| `ZenithReactive` | 2,451 B | 0.8.30 |
+| `ZenithHook` | 24,453 B | 0.8.26 |
+| `ZenithSettler` | 13,185 B | 0.8.26 |
+| `ZenithKeeper` | 5,595 B | 0.8.30 |
+| `ZenithMath` | 4,000 B | 0.8.26 |
+| `ZenithReactive` | 2,502 B | 0.8.30 |
 
-The hook has 262 bytes to spare, which is why new features go into the settler and keeper.
+The hook has 123 bytes to spare, which is why new features go into the settler and keeper.
 
 ### Automation that has to run on someone else's network
 
 Our first Reactive contract was built on Reactive's legacy library. It deployed and verified, but Lasna never counted its subscriptions and it never reacted: Reactive had moved to Reactive Omni, with a new system contract, `react` called directly, and callbacks requested from the system contract. We rebuilt the keeper and reactive contract on [`reactive-lib-omni`](https://github.com/Reactive-Network/reactive-lib-omni), which needs Solidity 0.8.29 or later, while the deployed hook stays on 0.8.26. The two meet through ABI-identical interfaces ([`src/interfaces/IZenith.sol`](src/interfaces/IZenith.sol)), and the tests deploy the new contracts from their compiled artifacts.
 
-The keeper accepts a callback only from Reactive's callback proxy, and only when the proxy reports that our own reactive contract asked for it. One failing sleeve never blocks the others, and a sweep that runs low on gas stops before a sleeve it might not finish and resumes there on the next tick. The worst case for one sleeve (four ranges, settled, slashed and force-closed in one visit) costs about 794,000 gas in a fresh transaction, inside the keeper's allowance of 1,000,000 per sleeve.
+The keeper accepts a callback only from Reactive's callback proxy, and only when the proxy reports that our own reactive contract asked for it. One failing sleeve never blocks the others, and a sweep that runs low on gas stops before a sleeve it might not finish and resumes there on the next tick. Every checkpoint values every sleeve, so the heaviest visits are in a full pool, three curators with four ranges each: a fee-paying settlement costs 2.61M gas, a settlement with a slash 2.14M, a breaker trip 1.97M and a forced close 1.66M ([`test/ZenithReactive.t.sol`](test/ZenithReactive.t.sol)). The keeper keeps 3.5M back for each sleeve and asks Reactive for 5M per callback, so every tick finishes at least one sleeve. Reactive's relayer honours the requested limit: the first callback on this deployment arrived with exactly 5,000,000 gas and used 361,109.
 
 ---
 
@@ -173,21 +216,21 @@ Measured by [`test/ZenithGas.t.sol`](test/ZenithGas.t.sol) with Foundry 1.10.1, 
 
 | Swap | Gas | Over a hookless pool |
 | --- | --: | --: |
-| Hookless pool, first swap | 124,961 | |
-| Zenith, first swap of the block | 137,059 | +12,098 |
-| Hookless pool, later swap | 124,928 | |
-| Zenith, any later swap in the block | 131,931 | +7,003 |
+| Hookless pool, first swap | 125,571 | |
+| Zenith, first swap of the block | 137,793 | +12,222 |
+| Hookless pool, later swap | 125,538 | |
+| Zenith, any later swap in the block | 132,617 | +7,079 |
 
 The first swap of each block writes one slot, the block's opening price; every later swap only reads it. Swaps never touch sleeves, scores or bonds; that work happens when curators, depositors and the keeper act.
 
 | Operation | Gas |
 | --- | --: |
-| `fund`, one-range sleeve | 512,600 |
-| `withdraw` a tenth, one-range sleeve | 297,462 |
-| `setShape`, one range to four | 778,971 |
-| `poke`, one range | 171,274 |
-| `poke`, four ranges | 277,916 |
-| `settle`, four ranges | 581,787 |
+| `fund`, one-range sleeve | 561,288 |
+| `withdraw` a tenth, one-range sleeve | 300,759 |
+| `setShape`, one range to four | 803,716 |
+| `poke`, one range | 174,017 |
+| `poke`, four ranges | 280,818 |
+| `settle`, four ranges | 556,572 |
 
 Every operation checkpoints the control as well as the sleeve, which is most of its cost.
 
@@ -196,10 +239,11 @@ Every operation checkpoints the control as well as the sleeve, which is most of 
 ## Security and testing
 
 ```bash
-forge test                                        # 91 tests; Foundry 1.10 reports the 6 invariants as one campaign
+forge test                                        # 112 tests; Foundry 1.10 counts the 6 invariants as one, so 107
 forge test --match-contract ZenithGasTest -vv     # the gas tables above
 forge test --match-contract ZenithAttacksTest -vv # the attack numbers above
-script/mutation.sh                                # plants 14 bugs, expects every one caught
+forge test --match-contract ZenithBreakerTest -vv # the breaker numbers above
+script/mutation.sh                                # plants 23 bugs, expects every one caught
 ```
 
 - **Invariants** ([`test/invariant/`](test/invariant/)): a handler drives random funding, withdrawals, reshapes, swaps, pokes and control redeploys, 64 calls deep in CI and 128 in the deep profile. After every call:
@@ -210,9 +254,9 @@ script/mutation.sh                                # plants 14 bugs, expects ever
   5. every share is owned
   6. a sleeve's collected fees never decrease
 - **Twin positions:** every sleeve and the control earn exactly what a standalone v4 position with the same range and liquidity earns, to the wei, fuzzed over random swaps ([`test/ZenithTwinFees.t.sol`](test/ZenithTwinFees.t.sol)).
-- **Attacks:** the six above, plus the scoring tests for every no-skill strategy.
-- **Mutation check:** [`script/mutation.sh`](script/mutation.sh) plants 14 bugs one at a time, such as a shared position salt, a one-wei fee skim, scoring against current liquidity, spot-price valuation, idle-only deposits, a high-water mark that never advances, a slash kept by the settler, and a reactive contract that trusts a lookalike Cron event. The tests catch all 14.
-- **Coverage:** 97.3% of lines, 96.4% of statements, 97.1% of functions and 79.7% of branches across `src/` (`forge coverage --ir-minimum --report summary --no-match-coverage "(^test|^script|^lib/)"`).
+- **Attacks:** the thirteen attack tests above, the scoring tests for every no-skill strategy, and the nine breaker tests.
+- **Mutation check:** [`script/mutation.sh`](script/mutation.sh) plants 23 bugs one at a time, such as a shared position salt, a one-wei fee skim, scoring against current liquidity, spot-price valuation, a checkpoint that skips the other sleeves, a deposit that outgrows the bond, an uncapped fee, a breaker that never trips, a tripped curator who can still shape, uncollected fees left out of a sleeve's value, and a reactive contract that trusts a lookalike Cron event. The tests catch all 23.
+- **Coverage:** 97.4% of lines, 96.3% of statements, 97.2% of functions and 78.8% of branches across `src/` (`forge coverage --ir-minimum --report summary --no-match-coverage "(^test|^script|^lib/)"`).
 - **No admin.** The hook has no owner, no upgrade path and no pause, and every parameter is a constant. The initializer can bind one pool and set the settler once; the reactive contract's deployer can name its keeper once.
 
 Identity never comes from a hook callback's `sender`, which is the router. Deposits, shapes and bonds go through Zenith's own entry points and use `msg.sender`.
@@ -232,40 +276,41 @@ No callback changes a swap. The pool has a static 0.30% fee and routes like any 
 
 | Parameter | Value | Why |
 | --- | --- | --- |
-| Sleeves | 8, including the control | Bounds the keeper's sweep and the gas of a settlement round |
+| Sleeves | 4: the control and up to 3 curators | Every checkpoint values every sleeve, so the heaviest visit in a full pool, about 2.6M gas, must fit one Reactive callback |
 | Ranges per sleeve | 4 | Bounds the gas of a reshape, a checkpoint and a forced close |
 | Period | 7 days | Long enough for skill to show over noise, short enough to settle often |
-| Curator share | 20% of new highs and of new lows | The same share both ways, so luck nets to zero |
+| Curator share | 20% of new highs and of new lows, each capped at the bond | The same share and the same cap both ways, so luck nets to zero and a gamble has no upside the bond does not match |
 | Minimum bond | 5% of the sleeve's value, at the block-open price | First-loss capital ahead of depositors, and the trigger for a forced close |
 | Slash release | Evenly over the next period | Takes the prize out of sandwiching a settlement |
+| Circuit breaker | Trips 5% below a sleeve's best value per share against the control's | Limits the loss the score does not measure; see the replay above for 3% and 10% |
+| Rebalancing swap | Starts within 30 ticks of the block-open price, moves it at most 100 ticks a step | Bounds what a sandwich can take from a tripped sleeve |
+| Steady price for adding liquidity | Within 30 ticks (about 0.3%) of the block's opening price | Stops liquidity being placed at a pushed price and then traded through; ordinary trading in a block stays well inside it |
 | Cron schedule | Cron1000, every 1,000 Lasna blocks (about 18 minutes) | Settles within minutes of a period's end and catches a falling bond quickly |
-| Keeper gas | 1,000,000 kept back per sleeve, 3,000,000 per callback | Fits the measured worst case with room to spare |
+| Keeper gas | 3,500,000 kept back per sleeve, 5,000,000 per callback | The heaviest visit, a fee-paying settlement in a full pool, costs about 2.6M; every tick finishes at least one sleeve and resumes from the next |
 | Pool fee | 0.30%, static | |
 
 ---
 
 ## Live on Unichain Sepolia and Reactive Lasna
 
-The hook, settler and library were deployed on Nov 27, 2026, and the Reactive automation on Nov 28. Every Zenith contract is verified on [Sourcify](https://sourcify.dev/); the demo tokens are solmate's `MockERC20`.
+Deployed on Nov 28, 2026, with the circuit breaker and the fixes for what our attack tests found in the first deployment. Every contract, demo tokens included, is verified on [Sourcify](https://sourcify.dev/); the demo tokens are solmate's `MockERC20`.
 
 | Contract | Chain | Address |
 | --- | --- | --- |
-| ZenithHook | Unichain Sepolia | [`0x8EFc0b2F3E00722a9b8e653367252c720f446080`](https://sepolia.uniscan.xyz/address/0x8EFc0b2F3E00722a9b8e653367252c720f446080) |
-| ZenithSettler | Unichain Sepolia | [`0x67C62E59253bC15b2792720f1867bF6a5e57c073`](https://sepolia.uniscan.xyz/address/0x67C62E59253bC15b2792720f1867bF6a5e57c073) |
-| ZenithMath | Unichain Sepolia | [`0x608800d3fAEf9F452a382f8C53586B56c5453739`](https://sepolia.uniscan.xyz/address/0x608800d3fAEf9F452a382f8C53586B56c5453739) |
-| ZenithKeeper | Unichain Sepolia | [`0x008972e31A14f4dC2Adddf362661Fa08aB657029`](https://sepolia.uniscan.xyz/address/0x008972e31A14f4dC2Adddf362661Fa08aB657029) |
-| ZenithReactive | Reactive Lasna | [`0x45aeE45c5381aB9EE52b6FF7A160D5343D6ac72e`](https://lasna.reactscan.net/address/0x45aeE45c5381aB9EE52b6FF7A160D5343D6ac72e) |
-| zUSD, demo token0 | Unichain Sepolia | [`0x45aeE45c5381aB9EE52b6FF7A160D5343D6ac72e`](https://sepolia.uniscan.xyz/address/0x45aeE45c5381aB9EE52b6FF7A160D5343D6ac72e) |
-| zETH, demo token1 | Unichain Sepolia | [`0xD93dD7c1aaf14536307f2656c72Af4C676059AB3`](https://sepolia.uniscan.xyz/address/0xD93dD7c1aaf14536307f2656c72Af4C676059AB3) |
+| ZenithHook | Unichain Sepolia | [`0x3940dC087ed6Dd8506b7edE8660283dA6081e080`](https://sepolia.uniscan.xyz/address/0x3940dC087ed6Dd8506b7edE8660283dA6081e080) |
+| ZenithSettler | Unichain Sepolia | [`0x04b9f3ed4A71cfe18DE8191012f294A31F3437E5`](https://sepolia.uniscan.xyz/address/0x04b9f3ed4A71cfe18DE8191012f294A31F3437E5) |
+| ZenithMath | Unichain Sepolia | [`0x3726D22Ad77017227c9E139a73DAE1A0a53Dc314`](https://sepolia.uniscan.xyz/address/0x3726D22Ad77017227c9E139a73DAE1A0a53Dc314) |
+| ZenithKeeper | Unichain Sepolia | [`0x18956AAAa93ECC4C0dE19D4Ddd79dBD18c4a8367`](https://sepolia.uniscan.xyz/address/0x18956AAAa93ECC4C0dE19D4Ddd79dBD18c4a8367) |
+| ZenithReactive | Reactive Lasna | [`0x6818aFA8A281e560812712fe252353dEE23DeE9C`](https://lasna.reactscan.net/address/0x6818aFA8A281e560812712fe252353dEE23DeE9C) |
+| zUSD, demo token0 | Unichain Sepolia | [`0x378fAA47052e451f51D45a5d4446AbB0B85457e8`](https://sepolia.uniscan.xyz/address/0x378fAA47052e451f51D45a5d4446AbB0B85457e8) |
+| zETH, demo token1 | Unichain Sepolia | [`0xa4C5A9f75CCD4C2C6D6fa516f8fcb5DF3125FBc0`](https://sepolia.uniscan.xyz/address/0xa4C5A9f75CCD4C2C6D6fa516f8fcb5DF3125FBc0) |
 | Uniswap v4 PoolManager | Unichain Sepolia | [`0x00B036B58a818B1BC34d502D3fE730Db729e62AC`](https://sepolia.uniscan.xyz/address/0x00B036B58a818B1BC34d502D3fE730Db729e62AC) |
 
-The reactive contract and the demo token0 share an address on different chains: the same account deployed each at the same transaction count.
+Pool ID: `0x715e4aa243b3191eda2ab214ad28988c9597f770e8056661a700db4c26d590e5` (0.30% fee, tick spacing 60). [`script/Demo.s.sol`](script/Demo.s.sol) funded the control, opened a bonded curator sleeve with a two-range shape and traded through it.
 
-Pool ID: `0x2e1704deac4bc6612596411f7202733d92452571270c22b9b8fffe4c1e6b4fdb` (0.30% fee, tick spacing 60). [`script/Demo.s.sol`](script/Demo.s.sol) funded the control, opened a bonded curator sleeve with a two-range shape and traded through it.
+**The automation runs live.** The first Cron callback reached the keeper in [`0xda9e…aacc`](https://sepolia.uniscan.xyz/tx/0xda9e3d0527d501c40119349f66766d8132002e495ace1d2ba61d923f583eaacc): Reactive's relayer called the callback proxy, the proxy called `ZenithKeeper.tick`, and the keeper swept the pool's curator sleeve (`Swept(1, 0, 0, 0, 0)`: visited, nothing due yet). Each tick since leaves the same event on the [keeper](https://sepolia.uniscan.xyz/address/0x18956AAAa93ECC4C0dE19D4Ddd79dBD18c4a8367).
 
-**The automation runs live.** The first Cron callback reached the keeper in [`0x2637…3a4f`](https://sepolia.uniscan.xyz/tx/0x2637218a8d85105c0a4e486d37382e19fec6d99f2110b1a47a7f591e584e3a4f): Reactive's relayer called the callback proxy, the proxy called `ZenithKeeper.tick`, and the keeper swept the pool's curator sleeve (`Swept(1, 0, 0, 0)`: visited, nothing due yet). Each tick since leaves the same event on the [keeper](https://sepolia.uniscan.xyz/address/0x008972e31A14f4dC2Adddf362661Fa08aB657029).
-
-Our first keeper and reactive contract, built on the legacy library, are still on chain; their records and the reason they were replaced are in [`deployments/legacy/`](deployments/legacy/).
+The first deployment is still on chain, with the problems that retired it, in [`deployments/v1/`](deployments/v1/). Our first keeper and reactive contract, built on Reactive's legacy library, are in [`deployments/legacy/`](deployments/legacy/).
 
 ### Trade through the pool yourself
 
@@ -273,9 +318,9 @@ The demo tokens are open-mint. With a little Unichain Sepolia ETH, mint some zUS
 
 ```bash
 RPC=https://sepolia.unichain.org
-ZUSD=0x45aeE45c5381aB9EE52b6FF7A160D5343D6ac72e
-ZETH=0xD93dD7c1aaf14536307f2656c72Af4C676059AB3
-HOOK=0x8EFc0b2F3E00722a9b8e653367252c720f446080
+ZUSD=0x378fAA47052e451f51D45a5d4446AbB0B85457e8
+ZETH=0xa4C5A9f75CCD4C2C6D6fa516f8fcb5DF3125FBc0
+HOOK=0x3940dC087ed6Dd8506b7edE8660283dA6081e080
 ROUTER=0x9140a78c1A137c7fF1c151EC8231272aF78a99A4
 
 cast send $ZUSD "mint(address,uint256)" <your address> 10ether --rpc-url $RPC --account <keystore>
@@ -312,11 +357,17 @@ The reactive contract comes before the keeper because the keeper must know its a
 - **Skill takes time to show.** The study's intervals are wide, and so will a curator's be. Symmetric settlement makes a lucky week and an unlucky one cancel on average, but a curator can still be paid for a lucky run before an unlucky one takes it back from the bond. The bond is the limit of what depositors can recover.
 - **A curator who never changes its liquidity earns nothing,** by design. Zenith pays for timing liquidity, not for choosing a range once.
 - **The control is real capital.** It earns the passive return for whoever funds it. A pool with an empty control has no benchmark, so its curators cannot score.
-- **A price held across a block** is not clamped. It is open to arbitrage for that block, and the attack tests show the size of the prize.
+- **A price held across a block** is not clamped, and liquidity can be added at it. It is open to arbitrage for that block, and the attack tests show the size of the prize.
+- **Depositors still carry the range's price exposure.** Zenith scores and pays for how a curator times liquidity, not for the price exposure its range takes on. A range can leave depositors behind a passive LP through price exposure alone, and that part of the loss is not slashed; in the study above, the Alpha Vault returned −13.5% while passive made +0.8%. Of the loss the score does measure, the bond repays 20%, up to its size, and depositors bear the rest. A curator cannot take the money, but it chooses where it sits. The circuit breaker limits how far this goes: a sleeve 5% behind its best against the control is moved to passive. That limit is not exact, as the breaker's tests show.
+- **A trip costs something.** A tripped sleeve pays the pool's fee and price impact to get back to full range, over several steps in a thin pool, and keeps losing while it walks there. The breaker compares total value, so it can trip on bad luck, and in the mainnet replay it cut the one vault that was ahead from +2.1% to -1.1%. A tripped curator stays locked out until every depositor has left.
+- **Who Zenith is for.** In the study, no vault showed significant skill, and a curator is paid 20% of excess skill. An average curator should therefore expect about nothing, and still has to lock a bond. Zenith is for curators who believe they have a real edge, a market-making desk for instance, and want to prove it in public; and for depositors who would rather pay only for an edge that shows up against a twin than for total return.
 - **Leaving before a settlement** means a depositor neither pays its share of that period's fee nor receives its share of a slash. Funds handle this with fee equalisation; Zenith does not yet.
 - **The keeper's ETH can be drained.** Reactive bills a callback to its recipient even when the recipient rejects it, so anyone can make the keeper pay for callbacks it refuses. That stops the automation, not Zenith: every action stays public, and topping up the keeper restores it.
+- **Curator slots are first come, first served.** A pool has room for three curators, and anyone can open a sleeve. Someone could fill the slots to keep curators out; a production version would let an idle sleeve, one with no deposits and no bond, be reclaimed.
+- **The control is funded like any sleeve,** and whoever funds it can withdraw. A pool whose control is withdrawn loses its benchmark, and its curators can no longer shape. A production deployment would fund the control from a contract that cannot withdraw.
+- **The score counts fees when they are collected.** The control collects its fees at every checkpoint; a curator's sleeve only at its own. The breaker and the bond check count uncollected fees, but the score does not. A fee earned in token0 is valued at the price when it is collected, so the two can differ slightly; in the poke test above, by 0.0036 tokens.
 - **One pool per hook, token1 bonds and a fixed 7-day period** are choices for this build, not limits of the method.
-- **The hook is nearly full,** at 262 bytes under 24 KB. New features go in the settler or keeper.
+- **The hook is nearly full,** at 123 bytes under 24 KB. New features go in the settler or keeper.
 - **No frontend yet,** and the demo pool uses open-mint test tokens, so Uniswap's interface does not route to it.
 
 ## Related designs
@@ -332,14 +383,14 @@ The reactive contract comes before the keeper because the keeper must know its a
 | Path | Contents |
 | --- | --- |
 | [`src/ZenithHook.sol`](src/ZenithHook.sol) | The hook: sleeves, shapes, depositor shares, the block-open price and scoring |
-| [`src/ZenithSettler.sol`](src/ZenithSettler.sol) | Bonds, symmetric settlement, slash release and forced close |
+| [`src/ZenithSettler.sol`](src/ZenithSettler.sol) | Bonds, symmetric settlement, slash release, forced close and the circuit breaker |
 | [`src/ZenithMath.sol`](src/ZenithMath.sol) | Position valuation and deposit maths, linked as a library |
 | [`src/ZenithKeeper.sol`](src/ZenithKeeper.sol), [`src/ZenithReactive.sol`](src/ZenithReactive.sol) | Reactive Network automation, on Reactive Omni |
 | [`src/interfaces/IZenith.sol`](src/interfaces/IZenith.sol) | Interfaces shared between the two compilers |
-| [`test/`](test/) | Unit, fuzz, twin-position, scoring, settlement, attack, Reactive, gas and invariant suites |
+| [`test/`](test/) | Unit, fuzz, twin-position, scoring, settlement, attack, breaker, Reactive, gas and invariant suites |
 | [`script/`](script/) | Deploy, demo, the three Reactive steps, and the mutation check |
-| [`deployments/`](deployments/) | Live addresses, including the replaced legacy Reactive contracts |
-| [`evidence/`](evidence/) | The mainnet vault study and the scoring-rule attack, in standard-library Python, reproducible offline |
+| [`deployments/`](deployments/) | Live addresses, the first deployment and the replaced legacy Reactive contracts |
+| [`evidence/`](evidence/) | The mainnet vault study, the scoring-rule attack and the breaker replay, in standard-library Python, reproducible offline |
 | [`docs/threat-model.md`](docs/threat-model.md) | Every attack considered, tested or argued, and the known limits |
 
 Built with Foundry, Solidity 0.8.26 (hook, settler, library) and 0.8.30 (Reactive contracts), OpenZeppelin's uniswap-hooks v1.2.1 with Uniswap v4-core and v4-periphery, and Reactive Network's reactive-lib-omni v0.1.0.
