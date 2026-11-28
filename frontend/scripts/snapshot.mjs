@@ -14,8 +14,15 @@ const root = join(here, "..", "..");
 const target = join(here, "..", "src", "generated", "history.json");
 const read = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
 
-const zenith = read("deployments/1301.json");
-const keeper = read("deployments/keeper-1301.json");
+// A CLI deploy uploads only frontend/, without the repo's deployments/: build with the committed snapshot then.
+let zenith, keeper;
+try {
+  zenith = read("deployments/1301.json");
+  keeper = read("deployments/keeper-1301.json");
+} catch {
+  console.log("snapshot skipped: deployments/ is not in this upload; building with the committed snapshot");
+  process.exit(0);
+}
 const BLOCKSCOUT = "https://unichain-sepolia.blockscout.com/api";
 const RPC = "https://unichain-sepolia-rpc.publicnode.com";
 // The pool's ID, computed from the deployment as the PoolManager computes it, so it never goes stale.
