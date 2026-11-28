@@ -16,7 +16,7 @@ Measured on mainnet, six managed Uniswap v3 vaults showed no significant skill o
 | Contracts | Hook, settler, maths library, keeper and reactive contract, every one under the 24 KB limit |
 | Tests | 112 tests, including 6 invariants, 13 attack tests, 9 circuit-breaker tests, twin-position fee tests and gas measurements; 23 planted bugs, all caught |
 | Evidence | A study of 57 mainnet vaults, an attack on six scoring rules with mainnet data that chose Zenith's, and a replay of the circuit breaker on six of those vaults ([`evidence/`](evidence/)) |
-| Frontend | Not built yet. Everything below can be checked on chain or with `forge test` |
+| Frontend | [zenith-hook.vercel.app](https://zenith-hook.vercel.app): the pool, the scoreboard, the breaker's race against the twin and the Reactive loop, live; mint, trade, deposit and curate from a wallet |
 
 ---
 
@@ -368,7 +368,7 @@ The reactive contract comes before the keeper because the keeper must know its a
 - **The score counts fees when they are collected.** The control collects its fees at every checkpoint; a curator's sleeve only at its own. The breaker and the bond check count uncollected fees, but the score does not. A fee earned in token0 is valued at the price when it is collected, so the two can differ slightly; in the poke test above, by 0.0036 tokens.
 - **One pool per hook, token1 bonds and a fixed 7-day period** are choices for this build, not limits of the method.
 - **The hook is nearly full,** at 123 bytes under 24 KB. New features go in the settler or keeper.
-- **No frontend yet,** and the demo pool uses open-mint test tokens, so Uniswap's interface does not route to it.
+- **The demo pool uses open-mint test tokens,** so Uniswap's interface does not route to it; trade through [the app](https://zenith-hook.vercel.app) or the router directly.
 
 ## Related designs
 
@@ -390,6 +390,7 @@ The reactive contract comes before the keeper because the keeper must know its a
 | [`test/`](test/) | Unit, fuzz, twin-position, scoring, settlement, attack, breaker, Reactive, gas and invariant suites |
 | [`script/`](script/) | Deploy, demo, the three Reactive steps, and the mutation check |
 | [`deployments/`](deployments/) | Live addresses, the first deployment and the replaced legacy Reactive contracts |
+| [`frontend/`](frontend/) | The app: Vite, React and viem, reading the contracts directly with no indexer |
 | [`evidence/`](evidence/) | The mainnet vault study, the scoring-rule attack and the breaker replay, in standard-library Python, reproducible offline |
 | [`docs/threat-model.md`](docs/threat-model.md) | Every attack considered, tested or argued, and the known limits |
 
