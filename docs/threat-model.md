@@ -2,7 +2,7 @@
 
 Zenith pays curators for skill measured against a passive control, and takes part of a bond when they fall behind it. Anything that moves money on a score is a target, so we attacked our own rules before anyone else could. Each attack below is a test in [`test/ZenithAttacks.t.sol`](../test/ZenithAttacks.t.sol), run end to end against the real hook, settler and PoolManager. The numbers are from those tests (token amounts, 18 decimals).
 
-Three of these were real holes: the deposit sandwich, which we demonstrated, the slash sandwich, which follows from the same arithmetic, and a curator reshaping its sleeve at a price it had just pushed, found on Nov 28 after deployment. All three are fixed, and each defence has a planted bug in [`script/mutation.sh`](../script/mutation.sh) to prove the tests catch it if it regresses.
+Five of these were real holes: the deposit sandwich, which we demonstrated, the slash sandwich, which follows from the same arithmetic, and three found on Nov 28 after the first deployment: a curator reshaping its sleeve at a price it had just pushed, anyone poking the control in the middle of a price excursion, and a large deposit making a bonded sleeve look under-bonded so it could be force-closed. All five are fixed, and each defence has a planted bug in [`script/mutation.sh`](../script/mutation.sh) to prove the tests catch it if it regresses.
 
 ## Who can attack
 
@@ -10,7 +10,7 @@ Three of these were real holes: the deposit sandwich, which we demonstrated, the
 |---|---|
 | Curator | Its sleeve's shape, its own trades in the pool, when it acts within a period |
 | Depositor | When it deposits and withdraws, and how much |
-| Anyone | Swaps, donations, calling `poke`, `settle`, `release`, `forceClose` and the keeper's `sweep`; deploying reactive contracts that target the keeper |
+| Anyone | Swaps, donations, deposits, calling `poke`, `settle`, `release`, `forceClose`, `observe`, `trip`, `rebalance` and the keeper's `sweep`; deploying reactive contracts that target the keeper |
 
 Curators never hold depositors' funds: the hook executes shapes in the sleeve's own positions, and an invariant test checks that no tokens or claims ever reach a curator.
 
@@ -82,9 +82,54 @@ A fuzz test (`testFuzz_depositIntoPositionsIsBoundedAndRoundTripsSafely`, 10,000
 
 **What we found.** In `test_reshapeAtAPushedPriceNeedsTheMoveToSurviveABlock`'s scenario, done in one block, the sleeve's depositors lost **7.80 tokens** (3.9% of the sleeve) and the curator came out **6.86 tokens** ahead. The slash that follows recovers at most 20% of the shortfall, so the attack paid. Deposits and redeploying the control add liquidity at the current price too, so anyone could run a version of it.
 
-**Defence.** Liquidity can only be added while the price is within 30 ticks (about 0.3%) of the block's opening price. Adding liquidity in a reshape, in a deposit into a sleeve with positions, or in `deployControl` reverts with `PriceMoved` otherwise. Removing liquidity is never restricted: liquidity that leaves at a pushed price has already sold high, so withdrawals and forced closes stay open.
+**Defence.** Liquidity can only be added while the price is within 30 ticks (about 0.3%) of the block's opening price. Adding liquidity in a reshape, in a deposit into a sleeve with positions, or in `deployControl` reverts with `PriceMoved` otherwise. Removing liquidity is never restricted: liquidity that leaves at a pushed price has already sold high, so withdrawals stay open at any price. A forced close or a breaker trip moves the sleeve to full range, which adds liquidity, so it waits for a steady price, at most until the next block (attack 12).
 
 **Result.** `test_reshapeAtAPushedPriceIsRefused`, `test_depositAtAPushedPriceIsRefused` and `test_controlCannotBeRedeployedAtAPushedPrice` show each path refused, and `test_smallMovesInTheBlockStillAllowReshaping` shows ordinary trading does not stop a curator. Done across two blocks, the attack still works if nobody arbitrages the pushed price for a whole block, and the test logs the same 7.80 tokens: that is the prize an arbitrageur takes instead.
+
+### 7. Poking the control in the middle of an excursion (fixed Nov 28)
+
+**Attack.** Anyone can call `poke` on any sleeve, the control included, and every action on a sleeve used to checkpoint only that sleeve and the control. A curator who pokes the control at the far end of a price excursion gives the control a checkpoint its own sleeve does not get. Measured over two intervals, the excursion costs the control more than the same excursion measured over one costs the curator, so the curator looks skilled.
+
+**What we found.** `test_pokingTheControlMidExcursionPaysNothing`: a curator who never changed anything scored **+1.18 tokens** of excess for one 60-token excursion out and back, 20% of it payable from its depositors.
+
+**Defence.** Every checkpoint values every sleeve at the block-open price, the control first, so every curator is compared with the control over exactly the same intervals. Only the control and the sleeve being acted on collect their fees; the others are valued from their positions and their fees count when they next collect them.
+
+**Result.** The same excursion now moves that curator's score by 0.0036 tokens, the difference in when fees are counted. The cost is gas: each checkpoint values every sleeve, so a pool has room for three curators, and the worst case for one sleeve in a full pool (about 2.0M gas) fits one Reactive callback.
+
+### 8. Gambling against a capped downside (fixed Nov 28)
+
+**Risk.** A curator's slash stops at its bond, but its fee did not stop at anything. A curator with no skill and a high-variance strategy then expects to come out ahead: depositors pay for its lucky periods in full, and its unlucky ones only up to its bond.
+
+**Defence.** The fee on a new high is capped at the bond too, exactly like the slash on a new low (`test_feeIsCappedAtTheBond`). A curator can win at most what it has at stake, and bonding more raises both its ceiling and its floor.
+
+### 9. Collecting a slash meant for depositors who left (fixed Nov 28)
+
+**Risk.** If every depositor leaves while a slash is still being released, the release keeps paying into a sleeve nobody holds, and the next depositor collects it.
+
+**Defence.** The release pauses while a sleeve has no shares and resumes where it paused (`test_releasePausesWhileNobodyHoldsTheSleeve`). The keeper calls `release` on every tick, so the pause takes effect within one tick of the last depositor leaving.
+
+### 10. Shaping before the control exists (fixed Nov 28)
+
+**Risk.** Without a live control there is no benchmark, so a curator's raw result would count as skill.
+
+**Defence.** `setShape` reverts with `NoControl` until the control has had liquidity in range (`test_shapingNeedsALiveControl`).
+
+### 11. Force-closing a curator with a deposit (fixed Nov 28)
+
+**Attack.** A sleeve is bonded while its curator's bond covers 5% of its value, and anyone may force-close a sleeve that falls short. A deposit grows the value. Raised by an outside review of the code and confirmed by test: one deposit twenty times the sleeve made a curator bonded at twice the minimum look under-bonded, and `forceClose`, or the keeper on its next tick, then pulled every depositor's liquidity out of the pool. The attacker's cost was a deposit, a withdrawal and gas.
+
+**Defence.** A deposit into a sleeve that holds positions reverts with `NotBonded` if it would leave the curator's bond short (`test_aDepositCannotOutgrowTheBond`). The curator decides how big its sleeve can grow by how much it bonds. A sleeve can still fall short through a price move or a slash, and is then closed as before. With deposits unable to under-bond a sleeve, the keeper's deposit-triggered bond check had nothing left to catch and was removed; the Cron sweep still checks every sleeve's bond on every tick.
+
+### 12. Gaming the circuit breaker (added Nov 28)
+
+The breaker moves a sleeve to full range and locks out its curator once its value per share falls 5% below its best against the control's. Anyone can trip it, and anyone can take a rebalancing step, so each is a lever for an attacker.
+
+- **Tripping a sleeve with a price spike.** Both values are taken at the block-open price, so a push inside the block moves neither (`test_aPriceSpikeCannotTripInsideTheBlock`).
+- **Making a sleeve look behind before it collects.** The control collects its fees at every checkpoint, a curator's sleeve only at its own. Fees a sleeve has earned but not collected are read from the PoolManager and counted (`test_uncollectedFeesCount`; the mutation check plants their omission).
+- **Sandwiching the rebalancing swap.** A tripped sleeve that holds mostly one token swaps half the surplus through the pool. The swap only starts within 30 ticks of the block-open price, and it stops 100 ticks from where it started (`test_theRebalancingSwapIsBounded`), so the sleeve always trades within about 1.3% of the block-open price. What a thin pool cannot take waits for the next step. The size of a sandwich's take inside that band is argued, not tested.
+- **Delaying a trip or a forced close.** Pushing the price more than 30 ticks from the block-open price just before the keeper's transaction makes the trip revert with `PriceMoved`. The keeper records the failure and moves on, and the next tick tries again. The attacker pays the pool's fee on every push and only delays the trip.
+- **Tripping a curator with a gift.** `donate` pays in-range liquidity. A curator whose range is out of range gets none of it, so a large enough donation would put it behind the control. To trip it, the donor must raise the control's value by 5% and give every in-range LP in the pool the same per unit of liquidity. It gains nothing but locking that curator out, and the sleeve's depositors are moved to passive. Argued, not tested.
+- **Escaping after a trip.** A tripped curator cannot resume while any depositor remains (`test_resumingAfterATripNeedsAFreshStart`), and its bond stays locked while its sleeve holds liquidity, passive or not. Settlement goes on as before, because the breaker never decides pay.
 
 ## Argued, not yet tested
 
@@ -97,4 +142,7 @@ A fuzz test (`testFuzz_depositIntoPositionsIsBoundedAndRoundTripsSafely`, 10,000
 - **A price held across a block.** The clamp and the steady-price rule make in-block pushes free of effect, not multi-block ones. A push that survives a block is exposed to arbitrage for that block. On a chain with private ordering, a well-funded attacker could still try it, and the attack tests show the size of the prize.
 - **Leaving before a settlement.** A depositor who withdraws before settlement neither pays its share of that period's curator fee nor receives its share of a slash. Funds handle this with fee equalisation; Zenith does not yet.
 - **Draining the keeper's ETH.** Reactive bills a callback to its recipient even when the recipient rejects it. Anyone can deploy a reactive contract that requests callbacks to `ZenithKeeper`: the keeper refuses them, but each still costs it gas, and a keeper in debt receives nothing. This stops the automation, not Zenith. Settlement, release and forced close stay public functions anyone can call, and topping up the keeper and calling `coverDebt` restores it.
+- **Curator slots are first come, first served.** Three per pool, and anyone can open one, so someone could fill them. A production version would let an idle sleeve be reclaimed.
+- **The control's funder can withdraw it,** which removes the benchmark and stops curators shaping.
+- **The breaker's limit is not exact.** A tripped sleeve keeps losing while it walks into full range, and pays the pool's fee and price impact to get there. In `test_aOneSidedBetTripsTheBreaker` depositors ended 10.8% behind the control, against 14.2% without the breaker. It compares total value, so it can trip on bad luck; on mainnet data it cut the one vault that was ahead of passive ([`evidence/BREAKER.md`](../evidence/BREAKER.md)).
 - **One pool per hook, token1 bonds and a fixed 7-day period** are design choices for the hookathon, not limits of the method.
