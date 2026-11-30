@@ -446,9 +446,10 @@ contract ZenithHook is BaseHook, IUnlockCallback {
         sharesOf[sleeveId][funder] += shares;
         // New money is added after the checkpoint and the baseline grows with it, so it is never counted as skill.
         _rebase(sleeveId, supply + shares, supply);
-        // A deposit may not outgrow the curator's bond: otherwise one large deposit would make any managed sleeve
-        // look under-bonded, and anyone could then force-close it. The curator decides how big its sleeve can get.
-        if (_ranges[sleeveId].length > 0) _requireBonded(sleeveId);
+        // A deposit may not outgrow the curator's bond, shaped or not: otherwise one large deposit would make the sleeve
+        // look under-bonded, so anyone could force-close it or the curator could not shape. The curator decides how big
+        // its sleeve can get.
+        _requireBonded(sleeveId);
         emit SleeveFunded(sleeveId, funder, amount0, amount1, shares);
         return abi.encode(shares, amount0, amount1);
     }
@@ -740,6 +741,8 @@ contract ZenithHook is BaseHook, IUnlockCallback {
     /// that changes what a sleeve holds or how its liquidity is placed.
     function _checkpoint(uint256 sleeveId) internal {
         (uint160 sqrtPriceX96, int24 tick) = blockOpenPrice();
+        // The hook's own swaps skip beforeSwap, so record the open here too: one of them may move the price next.
+        _open = BlockOpen(sqrtPriceX96, tick, uint64(block.number));
         uint256 count = sleeveCount;
         for (uint256 id; id < count; ++id) {
             _accrue(id, sqrtPriceX96, tick, id == CONTROL_SLEEVE || id == sleeveId);

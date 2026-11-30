@@ -50,8 +50,10 @@ contract ZenithBreakerTest is ZenithTestBase {
 
         settler.trip(sleeve);
         _assertFullRange(sleeve);
-        (, bool passive) = settler.breakers(sleeve);
+        (, bool passive,) = settler.breakers(sleeve);
         assertTrue(passive);
+        // The trip's own swap moved the price, so the next step waits for the next block.
+        vm.roll(block.number + 1);
         // The keeper rebalances a step a tick, arbitrage restoring the price in between, as the fall goes on.
         for (uint256 i; i < 20; ++i) {
             if (settler.unbalanced(sleeve)) settler.rebalance(sleeve);
@@ -92,6 +94,7 @@ contract ZenithBreakerTest is ZenithTestBase {
         _betBelowThePrice();
         _fallUntilDue();
         settler.trip(sleeve);
+        vm.roll(block.number + 1); // past the block the trip's swap moved
 
         ZenithHook.Range[] memory shape = new ZenithHook.Range[](1);
         shape[0] = _range(-600, 600, 1e18);
@@ -128,7 +131,7 @@ contract ZenithBreakerTest is ZenithTestBase {
             _trade(false, -20e18);
             settler.observe(sleeve);
         }
-        (uint256 peak,) = settler.breakers(sleeve);
+        (uint256 peak,,) = settler.breakers(sleeve);
         assertGt(peak, start, "the narrow range earned more fees than the control: it got ahead");
 
         _betBelowThePrice();
@@ -177,6 +180,7 @@ contract ZenithBreakerTest is ZenithTestBase {
         _trade(false, -400e18); // token0 rallies: the sleeve is worth more in token1, and the bond falls short
         settler.forceClose(thin);
         _assertFullRange(thin);
+        vm.roll(block.number + 1); // past the block the close's swap moved
 
         vm.prank(curator);
         vm.expectRevert(ZenithSettler.CannotResume.selector);
@@ -205,7 +209,7 @@ contract ZenithBreakerTest is ZenithTestBase {
         hook.withdraw(sleeve, hook.sharesOf(sleeve, address(this)), address(this));
         vm.prank(curator);
         settler.resume(sleeve);
-        (uint256 peak, bool passive) = settler.breakers(sleeve);
+        (uint256 peak, bool passive,) = settler.breakers(sleeve);
         assertEq(peak, 0, "reset");
         assertFalse(passive);
     }
@@ -268,7 +272,7 @@ contract ZenithBreakerTest is ZenithTestBase {
     function _shapeNarrowAndObserve() internal returns (uint256 start) {
         _shapeNarrow();
         settler.observe(sleeve);
-        (start,) = settler.breakers(sleeve);
+        (start,,) = settler.breakers(sleeve);
     }
 
     function _amounts(ZenithHook.Range memory r, uint160 sqrtPriceX96) internal pure returns (uint256, uint256) {

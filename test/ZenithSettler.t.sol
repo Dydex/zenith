@@ -224,7 +224,7 @@ contract ZenithSettlerTest is ZenithTestBase {
         settler.rebalance(sleeve);
         _assertFullRange(sleeve);
         assertEq(_positionLiquidity(sleeve, -600, 600), 0, "the curator's range is gone");
-        (, bool passive) = settler.breakers(sleeve);
+        (, bool passive,) = settler.breakers(sleeve);
         assertTrue(passive, "the curator is locked out");
         _assertLedgerEqualsClaims();
     }

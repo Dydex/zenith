@@ -48,7 +48,8 @@ interface IZenithSettler {
     function settle(uint256 sleeveId) external returns (int256 excess, uint256 feePaid, uint256 slashed);
     function release(uint256 sleeveId) external returns (uint256 released);
     function forceClose(uint256 sleeveId) external;
-    function breakers(uint256 sleeveId) external view returns (uint256 peak, bool passive);
+    function breakers(uint256 sleeveId) external view returns (uint256 peak, bool passive, bool tripped);
+    function closable(uint256 sleeveId) external view returns (bool);
     function relativeValue(uint256 sleeveId) external view returns (uint256);
     function observe(uint256 sleeveId) external returns (bool due);
     function trip(uint256 sleeveId) external;

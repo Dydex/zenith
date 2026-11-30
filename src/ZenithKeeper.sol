@@ -132,7 +132,7 @@ contract ZenithKeeper is AbstractCallback {
 
     /// @dev Takes another step towards full range for a passive sleeve that still holds much of its value idle.
     function _rebalanceIfPassive(uint256 sleeveId) internal returns (bool) {
-        (, bool passive) = settler.breakers(sleeveId);
+        (, bool passive,) = settler.breakers(sleeveId);
         if (!passive || !settler.unbalanced(sleeveId)) return false;
         try settler.rebalance(sleeveId) {
             return true;
@@ -144,8 +144,7 @@ contract ZenithKeeper is AbstractCallback {
 
     function _closeIfUnderBonded(uint256 sleeveId) internal returns (bool) {
         if (sleeveId == 0 || sleeveId >= hook.sleeveCount()) return false;
-        (, bool passive) = settler.breakers(sleeveId);
-        if (passive || hook.getRanges(sleeveId).length == 0 || settler.isBonded(sleeveId)) return false;
+        if (!settler.closable(sleeveId)) return false;
         try settler.forceClose(sleeveId) {
             return true;
         } catch (bytes memory reason) {

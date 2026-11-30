@@ -89,7 +89,7 @@ contract ZenithAttacksTest is ZenithTestBase {
 
         vm.roll(block.number + 1);
         settler.forceClose(sleeve); // only once the price has held for a block
-        (, bool passive) = settler.breakers(sleeve);
+        (, bool passive,) = settler.breakers(sleeve);
         assertTrue(passive);
         vm.roll(block.number + 1);
         if (settler.unbalanced(sleeve)) settler.rebalance(sleeve); // a one-sided sleeve takes a second step

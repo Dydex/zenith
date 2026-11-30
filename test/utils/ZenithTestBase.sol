@@ -14,6 +14,7 @@ import {Test} from "forge-std/Test.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 
 import {ZenithHook} from "../../src/ZenithHook.sol";
+import {ZenithSettler} from "../../src/ZenithSettler.sol";
 
 /// @notice Shared setup: a fresh PoolManager, two tokens, the hook at an address carrying its permission flags,
 /// and one initialised pool (fee 0.3%, tick spacing 60) bound to the hook.
@@ -55,9 +56,26 @@ abstract contract ZenithTestBase is Test, Deployers {
         );
     }
 
+    /// @dev A sleeve holding deposits and no bond, as tests start from. Once a settler is set a deposit needs a bond
+    /// that covers it, so the curator bonds, the sleeve is funded, and the curator takes the bond back, which it may
+    /// before it first shapes.
     function _openFundedSleeve(address curator, uint128 amount0, uint128 amount1) internal returns (uint256 id) {
         id = hook.openSleeve(curator);
+        ZenithSettler settler_ = ZenithSettler(hook.settler());
+        if (address(settler_) == address(0)) {
+            hook.fund(id, amount0, amount1);
+            return id;
+        }
+        uint256 bond = uint256(amount0) + amount1; // ample at any test price near 1:1
+        MockERC20 token1 = MockERC20(Currency.unwrap(currency1));
+        token1.mint(curator, bond);
+        vm.startPrank(curator);
+        token1.approve(address(settler_), type(uint256).max);
+        settler_.postBond(id, bond);
+        vm.stopPrank();
         hook.fund(id, amount0, amount1);
+        vm.prank(curator);
+        settler_.withdrawBond(id, bond, curator);
     }
 
     function _range(int24 tickLower, int24 tickUpper, uint128 liquidity)

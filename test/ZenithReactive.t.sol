@@ -270,7 +270,7 @@ contract ZenithReactiveTest is ZenithTestBase {
         assertTrue(settler.observe(sleeve), "due");
 
         uint256 used = _measureSweep();
-        (, bool passive) = settler.breakers(sleeve);
+        (, bool passive,) = settler.breakers(sleeve);
         assertTrue(passive, "tripped by the keeper");
         emit log_named_uint("gas for a trip in a full pool", used);
         assertLt(used, keeper.GAS_PER_SLEEVE(), "fits the allowance");

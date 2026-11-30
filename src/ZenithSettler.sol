@@ -57,9 +57,15 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
 
     mapping(uint256 sleeveId => Account) public accounts;
 
+    /// @notice The bond that caps the curator's next fee: the bond held since the last settlement. Bond posted later
+    /// counts from the next settlement, so a curator cannot wait to see the period's result and only then top up the
+    /// bond to raise its cap. Bond posted before the curator first shapes counts at once.
+    mapping(uint256 sleeveId => uint256) public feeCap;
+
     struct Breaker {
         uint256 peak; // best value per share against the control's, scaled by 1e18
         bool passive; // moved to full range, by the breaker or a forced close; the curator is locked out
+        bool tripped; // moved by the breaker: the curator may resume only once every depositor has left
     }
 
     mapping(uint256 sleeveId => Breaker) public breakers;
@@ -81,6 +87,7 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
     error AlreadyPassive();
     error CannotResume();
     error Balanced();
+    error NothingToClose();
 
     constructor(ZenithHook _hook) {
         hook = _hook;
@@ -96,6 +103,7 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
         hook.getSleeve(sleeveId); // reverts for an unknown sleeve
         poolManager.unlock(abi.encode(true, abi.encode(msg.sender, amount)));
         accounts[sleeveId].bond += amount;
+        if (hook.getScore(sleeveId).periodStart == 0) feeCap[sleeveId] += amount;
         emit BondPosted(sleeveId, msg.sender, amount);
     }
 
@@ -109,13 +117,28 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
         Account storage account = accounts[sleeveId];
         if (amount > account.bond) revert InsufficientBond();
         account.bond -= amount;
+        if (feeCap[sleeveId] > account.bond) feeCap[sleeveId] = account.bond;
         poolManager.unlock(abi.encode(false, abi.encode(to, amount)));
         emit BondWithdrawn(sleeveId, to, amount);
     }
 
     /// @inheritdoc IZenithBond
+    /// @dev The control has no curator and is always open to deposits. A curator's sleeve also needs a live control:
+    /// without one there is no benchmark, so it can neither shape nor take deposits, and it can be closed.
     function isBonded(uint256 sleeveId) public view returns (bool) {
-        if (breakers[sleeveId].passive) return false;
+        if (sleeveId == 0) return true;
+        if (breakers[sleeveId].passive || hook.totalShares(0) == 0) return false;
+        return _covers(sleeveId);
+    }
+
+    /// @notice Whether anyone may force-close the sleeve now: a managed curator sleeve with liquidity placed, whose bond
+    /// no longer covers it or which has lost its control. A sleeve holding only idle tokens has nothing to close.
+    function closable(uint256 sleeveId) public view returns (bool) {
+        return
+            sleeveId != 0 && !breakers[sleeveId].passive && hook.getRanges(sleeveId).length > 0 && !isBonded(sleeveId);
+    }
+
+    function _covers(uint256 sleeveId) internal view returns (bool) {
         uint256 bond = accounts[sleeveId].bond;
         return bond > 0 && bond * BPS >= sleeveValue(sleeveId) * BOND_BPS;
     }
@@ -180,16 +203,19 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
     /// Reactive Network calls it on a schedule.
     function settle(uint256 sleeveId) external returns (int256 excess, uint256 feePaid, uint256 slashed) {
         hook.rollPeriod(sleeveId);
-        excess = hook.getScore(sleeveId).lastExcess;
+        // With no control there is no benchmark, and the hook's control index stands still: the period's excess would
+        // be the curator's raw result. It is not scored.
+        excess = hook.totalShares(0) == 0 ? int256(0) : hook.getScore(sleeveId).lastExcess;
 
         Account storage account = accounts[sleeveId];
         int256 cumulative = account.cumulative + excess;
         account.cumulative = cumulative;
         if (cumulative > account.highWater) {
             // Capped at the bond, as a slash is: a curator can win at most what it has at stake, so a gamble with
-            // depositors' money has no upside the bond does not match.
+            // depositors' money has no upside the bond does not match. The cap is the bond held through the period.
             uint256 fee = uint256(cumulative - account.highWater) * SHARE_BPS / BPS;
-            account.feeOwed += fee < account.bond ? fee : account.bond;
+            uint256 cap = feeCap[sleeveId] < account.bond ? feeCap[sleeveId] : account.bond;
+            account.feeOwed += fee < cap ? fee : cap;
             account.highWater = cumulative;
         }
         if (cumulative < account.lowWater) {
@@ -206,6 +232,7 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
             account.lastRelease = uint64(block.timestamp);
             account.releaseEnd = uint64(block.timestamp + hook.PERIOD());
         }
+        feeCap[sleeveId] = account.bond;
         if (account.feeOwed > 0) {
             feePaid = hook.settle(sleeveId, -int256(account.feeOwed), hook.getSleeve(sleeveId).curator, false);
             account.feeOwed -= feePaid;
@@ -240,11 +267,12 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
         emit Released(sleeveId, released);
     }
 
-    /// @notice Moves a sleeve to full range when its curator's bond no longer covers it, and locks the curator out
-    /// until it re-bonds and resumes. Anyone can call it.
+    /// @notice Moves a sleeve to full range when its curator's bond no longer covers it, or its control is gone, and
+    /// locks the curator out until it re-bonds and resumes. Anyone can call it.
     function forceClose(uint256 sleeveId) external {
-        if (isBonded(sleeveId)) revert StillBonded();
         if (breakers[sleeveId].passive) revert AlreadyPassive();
+        if (sleeveId == 0 || hook.getRanges(sleeveId).length == 0) revert NothingToClose();
+        if (isBonded(sleeveId)) revert StillBonded();
         _goPassive(sleeveId);
         emit ForceClosed(sleeveId);
     }
@@ -280,13 +308,14 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
     function trip(uint256 sleeveId) external {
         if (!observe(sleeveId)) revert NotTripping();
         uint256 relative = relativeValue(sleeveId);
+        breakers[sleeveId].tripped = true;
         _goPassive(sleeveId);
         emit Tripped(sleeveId, relative, breakers[sleeveId].peak);
     }
 
-    /// @notice Lets a curator manage a passive sleeve again: once its bond covers the sleeve and the sleeve is within
-    /// BREAKER_BPS of its best against the control, or at once if every depositor has left, which also resets the
-    /// best to whatever comes next.
+    /// @notice Lets a curator manage a passive sleeve again. After the breaker tripped, only once every depositor has
+    /// left, which also resets the best to whatever comes next. After a forced close, also once its bond covers the
+    /// sleeve and the sleeve is within BREAKER_BPS of its best against the control.
     function resume(uint256 sleeveId) external {
         if (msg.sender != hook.getSleeve(sleeveId).curator) revert NotCurator();
         Breaker storage breaker = breakers[sleeveId];
@@ -294,6 +323,7 @@ contract ZenithSettler is IZenithBond, IUnlockCallback {
         if (hook.totalShares(sleeveId) == 0) {
             delete breakers[sleeveId];
         } else {
+            if (breaker.tripped) revert CannotResume();
             breaker.passive = false;
             if (!isBonded(sleeveId) || observe(sleeveId)) revert CannotResume();
         }
