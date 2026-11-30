@@ -83,7 +83,10 @@ async function main() {
       const batch = await page(stream, from, toBlock);
       found.push(...batch.map((l) => ({ ...l, topics: l.topics.filter((t) => t !== null) })));
       if (batch.length < 1000) break;
-      from = Number(BigInt(batch[batch.length - 1].blockNumber));
+      const last = Number(BigInt(batch[batch.length - 1].blockNumber));
+      // Pages restart at the last block seen, so a block with more than a page of logs would never advance.
+      if (last === from) throw new Error(`${stream.source}: more than 1,000 logs in block ${from}; cannot page`);
+      from = last;
       await sleep(500);
     }
     const unique = new Map(found.map((l) => [`${l.transactionHash}:${l.logIndex}`, l]));

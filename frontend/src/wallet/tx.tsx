@@ -18,7 +18,7 @@ import { useWallet } from "./wallet";
 
 /** What each of Zenith's custom errors means, for whoever just hit it. */
 const REASONS: Record<string, string> = {
-  NotBonded: "The curator's bond does not cover this sleeve (5% of its value), or the sleeve is passive.",
+  NotBonded: "The curator's bond would not cover this sleeve (5% of its value), the sleeve is passive, or the twin has no funds.",
   PriceMoved: "The price has moved more than 30 ticks since the block opened. Liquidity can be added again next block.",
   NoControl: "The control has no liquidity yet, so there is nothing to score against.",
   NotCurator: "Only this sleeve's curator can do that.",
@@ -34,6 +34,7 @@ const REASONS: Record<string, string> = {
   ControlIsPassive: "The control cannot be shaped: it is always full range.",
   PeriodNotOver: "The period is not over yet.",
   StillBonded: "This sleeve is bonded, so it cannot be force-closed.",
+  NothingToClose: "This sleeve has no liquidity placed, so there is nothing to close.",
   AlreadyPassive: "This sleeve is already passive.",
   NotTripping: "The sleeve is within 5% of its best against the control, so the breaker cannot trip.",
   CannotResume: "The sleeve cannot resume yet: re-bond it, and after a breaker trip wait until every depositor has left.",

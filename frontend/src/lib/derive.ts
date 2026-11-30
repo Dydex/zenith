@@ -20,20 +20,10 @@ export const STATUS_LABEL: Record<Status, string> = {
 };
 
 /** Why a passive sleeve is passive: the last of its Tripped or ForceClosed events says. */
-export function statusOf(sleeve: Sleeve, events: ChainEvent[] | undefined): Status {
+export function statusOf(sleeve: Sleeve, _events?: ChainEvent[]): Status {
   if (sleeve.id === 0) return "twin";
   if (sleeve.totalShares === 0n) return "empty";
-  if (sleeve.breaker?.passive) {
-    const last = [...(events ?? [])]
-      .reverse()
-      .find(
-        (e) =>
-          e.source === "settler" &&
-          (e.eventName === "Tripped" || e.eventName === "ForceClosed") &&
-          Number(e.args.sleeveId) === sleeve.id,
-      );
-    return last?.eventName === "ForceClosed" ? "closed" : "tripped";
-  }
+  if (sleeve.breaker?.passive) return sleeve.breaker.tripped ? "tripped" : "closed";
   return sleeve.ranges.length === 0 ? "unshaped" : "managing";
 }
 

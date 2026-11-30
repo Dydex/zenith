@@ -47,6 +47,8 @@ export interface Sleeve {
     pending: bigint;
     lastRelease: bigint;
     releaseEnd: bigint;
+    /** The bond that caps the next fee: what was held through the period. */
+    feeCap: bigint;
   };
   bonded?: boolean;
   value?: bigint;
@@ -55,6 +57,10 @@ export interface Sleeve {
     /** Best value per share against the control's, 1e18 = level. Zero until first observed. */
     peak: bigint;
     passive: boolean;
+    /** Passive because the breaker tripped, rather than a forced close. */
+    tripped: boolean;
+    /** Anyone may force-close it now. */
+    closable: boolean;
     /** Value per share against the control's now, 1e18 = level. Zero while either sleeve is empty. */
     relative: bigint;
     /** A passive sleeve still holding more than the breaker's share of its value idle. */
@@ -128,12 +134,14 @@ export async function readState(): Promise<ZenithState> {
       { ...settler, functionName: "breakers", args: [id] },
       { ...settler, functionName: "relativeValue", args: [id] },
       { ...settler, functionName: "unbalanced", args: [id] },
+      { ...settler, functionName: "closable", args: [id] },
+      { ...settler, functionName: "feeCap", args: [id] },
     ]),
   });
-  const PER = 10;
+  const PER = 12;
 
   const sleeves: Sleeve[] = ids.map((id, i) => {
-    const [s, ranges, score, totalShares, account, bonded, value, breaker, relative, unbalanced] = perSleeve.slice(
+    const [s, ranges, score, totalShares, account, bonded, value, breaker, relative, unbalanced, closable, feeCap] = perSleeve.slice(
       i * PER,
       i * PER + PER,
     ) as never as [
@@ -144,9 +152,11 @@ export async function readState(): Promise<ZenithState> {
       readonly [bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint],
       boolean,
       bigint,
-      readonly [bigint, boolean],
+      readonly [bigint, boolean, boolean],
       bigint,
       boolean,
+      boolean,
+      bigint,
     ];
     const [bond, cumulative, highWater, lowWater, feeOwed, pending, lastRelease, releaseEnd] = account;
     const isControl = id === 0n;
@@ -160,10 +170,10 @@ export async function readState(): Promise<ZenithState> {
       ranges: ranges.map((r) => ({ tickLower: r.tickLower, tickUpper: r.tickUpper, liquidity: r.liquidity })),
       totalShares,
       score: { ...score },
-      account: isControl ? undefined : { bond, cumulative, highWater, lowWater, feeOwed, pending, lastRelease, releaseEnd },
+      account: isControl ? undefined : { bond, cumulative, highWater, lowWater, feeOwed, pending, lastRelease, releaseEnd, feeCap },
       bonded: isControl ? undefined : bonded,
       value,
-      breaker: isControl ? undefined : { peak: breaker[0], passive: breaker[1], relative, unbalanced },
+      breaker: isControl ? undefined : { peak: breaker[0], passive: breaker[1], tripped: breaker[2], closable, relative, unbalanced },
     };
   });
 

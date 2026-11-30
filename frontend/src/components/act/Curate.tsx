@@ -57,8 +57,8 @@ export function Curate({ state, user, events }: { state: ZenithState; user?: Use
           ) : (
             <ol className="steps small">
               <li>Open a sleeve: you become its curator. It holds no money yet.</li>
+              <li>Post a bond in zETH. The sleeve can grow to 20 times it: every deposit must leave the bond at 5% or more of the sleeve's value.</li>
               <li>Deposit into it, or let depositors do it, in the Deposit tab.</li>
-              <li>Post a bond in zETH of at least 5% of the sleeve's value.</li>
               <li>Set a shape: up to four ranges. Reshape whenever you like.</li>
             </ol>
           )}
@@ -87,8 +87,8 @@ function CuratorDesk({ state, sleeve, user, events }: { state: ZenithState; slee
 
   const steps = [
     { done: true, text: "Sleeve opened" },
+    { done: bond > 0n, text: bond > 0n ? `Bonded ${cover === undefined ? `${fmtToken(bond, 3)} zETH` : `${cover.toFixed(2)}×`}` : "Post a bond" },
     { done: sleeve.totalShares > 0n, text: sleeve.totalShares > 0n ? `Funded: ${fmtToken(sleeve.value ?? 0n, 3)} zETH` : "Fund it in the Deposit tab" },
-    { done: sleeve.bonded === true, text: sleeve.bonded ? `Bonded ${cover === undefined ? "" : `${cover.toFixed(2)}×`}` : "Post a bond" },
     { done: sleeve.ranges.length > 0 && !sleeve.breaker?.passive, text: sleeve.ranges.length > 0 ? `Shaped: ${sleeve.ranges.length} range${sleeve.ranges.length > 1 ? "s" : ""}` : "Set a shape" },
   ];
 

@@ -2028,6 +2028,49 @@ export const zenithSettlerAbi = [
         "name": "passive",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "tripped",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "closable",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "feeCap",
+    "inputs": [
+      {
+        "name": "sleeveId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -2503,6 +2546,11 @@ export const zenithSettlerAbi = [
   {
     "type": "error",
     "name": "NotTripping",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NothingToClose",
     "inputs": []
   },
   {

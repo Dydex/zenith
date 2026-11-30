@@ -54,7 +54,7 @@ function revertData(e: unknown): Hex | undefined {
  */
 export async function simulate(call: Call, account: Address, stateOverride?: StateOverride): Promise<unknown> {
   const data = encodeFunctionData({ abi: call.abi, functionName: call.functionName, args: call.args } as never);
-  const latest = await unichainClient.getBlockNumber({ cacheTime: 1_000 });
+  const latest = await unichainClient.getBlock({ blockTag: "latest" });
   try {
     const { data: result } = await unichainClient.call({
       account,
@@ -62,7 +62,9 @@ export async function simulate(call: Call, account: Address, stateOverride?: Sta
       data,
       value: call.value,
       stateOverride,
-      blockOverrides: { number: latest + 1n },
+      // The next block, one second on: Unichain makes a block every second, so a settlement due at a period's end is
+      // predicted as it will run.
+      blockOverrides: { number: latest.number + 1n, time: latest.timestamp + 1n },
     });
     return result ? decodeFunctionResult({ abi: call.abi, functionName: call.functionName, data: result } as never) : undefined;
   } catch (e) {

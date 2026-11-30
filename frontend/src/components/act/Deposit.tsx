@@ -103,9 +103,9 @@ function FundForm({ state, sleeve, user, events }: { state: ZenithState; sleeve:
   const r = sim.data;
   const share = r && r.shares > 0n ? Number((r.shares * 1_000_000n) / (sleeve.totalShares + r.shares)) / 10_000 : undefined;
   const short = user && m0 !== null && m1 !== null && (m0 > user.balance0 || m1 > user.balance1);
-  // A managed sleeve can grow only as far as its curator's bond covers: bond / 5% of value.
+  // A curator sleeve can grow only as far as its curator's bond covers: bond / 5% of value.
   const room =
-    sleeve.id !== 0 && sleeve.ranges.length > 0 && sleeve.account && sleeve.value !== undefined
+    sleeve.id !== 0 && sleeve.account && sleeve.value !== undefined
       ? (sleeve.account.bond * 10_000n) / state.bondBps - sleeve.value
       : undefined;
 

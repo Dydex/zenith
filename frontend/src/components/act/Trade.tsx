@@ -16,7 +16,23 @@ import { QUOTER, TOKENS, TokenInput, tokenOverrides, useDebounced } from "./comm
 const router = deployment.unichain.swapRouter as Address;
 const settings = { takeClaims: false, settleUsingBurn: false };
 
-function swapCall(zeroForOne: boolean, amountIn: bigint) {
+/** How far past the quoted move the price may go before the swap stops selling: the rest of the order is not filled. */
+const TOLERANCE = 0.01;
+
+/**
+ * A price limit for a swap whose quote moved the average price by `impact`. The last unit sold moves the price about
+ * twice as far as the average, so the limit is twice the impact plus the tolerance. PoolSwapTest has no minimum
+ * output: this limit is what bounds the price a user can be filled at.
+ */
+function priceLimit(sqrtPriceX96: bigint, zeroForOne: boolean, impact: number): bigint {
+  const move = Math.min(0.5, 2 * Math.max(impact, 0) + TOLERANCE);
+  const factor = Math.sqrt(zeroForOne ? 1 - move : 1 + move);
+  const limit = (sqrtPriceX96 * BigInt(Math.round(factor * 1e9))) / 1_000_000_000n;
+  if (zeroForOne) return limit > MIN_SQRT_PRICE ? limit : MIN_SQRT_PRICE + 1n;
+  return limit < MAX_SQRT_PRICE ? limit : MAX_SQRT_PRICE - 1n;
+}
+
+function swapCall(zeroForOne: boolean, amountIn: bigint, limit?: bigint) {
   return {
     address: router,
     abi: poolSwapTestAbi as Abi,
@@ -26,7 +42,7 @@ function swapCall(zeroForOne: boolean, amountIn: bigint) {
       {
         zeroForOne,
         amountSpecified: -amountIn, // exact input
-        sqrtPriceLimitX96: zeroForOne ? MIN_SQRT_PRICE + 1n : MAX_SQRT_PRICE - 1n,
+        sqrtPriceLimitX96: limit ?? (zeroForOne ? MIN_SQRT_PRICE + 1n : MAX_SQRT_PRICE - 1n),
       },
       settings,
       "0x",
@@ -75,7 +91,9 @@ export function Trade({ state, user }: { state: ZenithState; user?: UserState })
   async function go() {
     if (!parsed) return;
     if (!(await approve(from.address, from.symbol, router, "router", parsed))) return;
-    await send(`Sell ${amount} ${from.symbol} for ${to.symbol}`, swapCall(sell0, parsed));
+    // The limit comes from this amount's quote: the swap stops if the price has moved against it since.
+    if (impact === undefined || debounced !== parsed) return;
+    await send(`Sell ${amount} ${from.symbol} for ${to.symbol}`, swapCall(sell0, parsed, priceLimit(state.sqrtPriceX96, sell0, impact)));
   }
 
   return (
@@ -113,8 +131,9 @@ export function Trade({ state, user }: { state: ZenithState; user?: UserState })
           {!account ? "Connect a wallet to trade" : short ? `Not enough ${from.symbol}` : `Sell ${from.symbol}`}
         </button>
         <span className="tiny muted">
-          Quoted by simulating the real swap through Uniswap's test router, hook included. Big trades move the price
-          past the curators' ranges; watch the pool map react.
+          Quoted by simulating the real swap through Uniswap's test router, hook included. The swap stops if the price
+          moves {TOLERANCE * 100}% past the quote; anything left is not sold. Big trades move the price past the
+          curators' ranges; watch the pool map react.
         </span>
       </div>
     </div>

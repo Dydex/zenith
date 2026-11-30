@@ -144,8 +144,8 @@ function PublicActions({ state, sleeveId, now }: { state: ZenithState; sleeveId:
     },
     {
       label: "Force close",
-      why: "Possible when the bond is under 5% of the sleeve.",
-      enabled: !passive && sleeve.ranges.length > 0 && sleeve.bonded === false,
+      why: "Possible when the bond is under 5% of the sleeve, or the twin has no funds.",
+      enabled: sleeve.breaker?.closable ?? false,
       call: { ...settler, functionName: "forceClose", args: [id] },
       signal: true,
     },
