@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { deployment } from "../generated/deployment";
 import history from "../generated/history.json";
 import { unichainClient } from "./chains";
 import { EventLog } from "./events";
 
-const latest = { number: BigInt(history.toBlock) + 10n, timestamp: 1_800_000_000n };
+// Past both the snapshot and every stream's start, so each stream has blocks to fetch.
+const last = Math.max(history.toBlock, deployment.unichain.deployBlock, deployment.unichain.keeperBlock);
+const latest = { number: BigInt(last) + 10n, timestamp: 1_800_000_000n };
 
 describe("EventLog", () => {
   afterEach(() => vi.restoreAllMocks());
