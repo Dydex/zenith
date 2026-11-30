@@ -69,7 +69,7 @@ function decode(stream: Stream, raw: RawLog, timestamp: (block: bigint) => numbe
 
 const key = (e: ChainEvent) => `${e.transactionHash}:${e.logIndex}`;
 
-class EventLog {
+export class EventLog {
   private events: ChainEvent[] = [];
   private seen = new Set<string>();
   private next = new Map<Source, bigint>();
@@ -86,37 +86,47 @@ class EventLog {
   private timestamp = (block: bigint) =>
     this.anchor ? this.anchor.timestamp - Number(this.anchor.block - block) : 0;
 
-  /** Loads the snapshot once, then any blocks after it up to `latest`. */
+  private snapshotLoaded = false;
+
+  /**
+   * Loads the snapshot once, then any blocks after it up to `latest`. Each batch is kept before its stream's cursor
+   * moves, so a failed request loses nothing: the next call retries from where that stream stopped.
+   */
   async update(latest: { number: bigint; timestamp: bigint }): Promise<ChainEvent[]> {
-    const first = this.anchor === null;
     this.anchor = { block: latest.number, timestamp: Number(latest.timestamp) };
-    const added: ChainEvent[] = [];
-    if (first) {
+    if (!this.snapshotLoaded) {
       const snapshot = history.logs as Record<Source, RawLog[]>;
+      const fromSnapshot: ChainEvent[] = [];
       for (const stream of streams) {
         for (const raw of snapshot[stream.source] ?? []) {
           const e = decode(stream, raw, this.timestamp);
-          if (e) added.push(e);
+          if (e) fromSnapshot.push(e);
         }
       }
+      this.merge(fromSnapshot);
+      this.snapshotLoaded = true;
     }
     for (const stream of streams) {
       const from = this.next.get(stream.source)!;
       if (from > latest.number) continue;
+      const batch: ChainEvent[] = [];
       for (const raw of await this.fetchRange(stream, from, latest.number)) {
         const e = decode(stream, raw, this.timestamp);
-        if (e) added.push(e);
+        if (e) batch.push(e);
       }
+      this.merge(batch);
       this.next.set(stream.source, latest.number + 1n);
     }
-    const fresh = added.filter((e) => !this.seen.has(key(e)));
-    if (fresh.length > 0) {
-      for (const e of fresh) this.seen.add(key(e));
-      this.events = [...this.events, ...fresh].sort((a, b) =>
-        a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1,
-      );
-    }
     return this.events;
+  }
+
+  private merge(added: ChainEvent[]) {
+    const fresh = added.filter((e) => !this.seen.has(key(e)));
+    if (fresh.length === 0) return;
+    for (const e of fresh) this.seen.add(key(e));
+    this.events = [...this.events, ...fresh].sort((a, b) =>
+      a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1,
+    );
   }
 
   private async fetchRange(stream: Stream, from: bigint, to: bigint): Promise<RawLog[]> {
