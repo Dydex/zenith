@@ -141,6 +141,12 @@ def main():
         f"pays or punishes it systematically. Data: {sum(len(s) for s in series.values()):,} pool-days on "
         f"{len(series)} pools.",
         "",
+        "The model keeps every unit of a strategy's liquidity in range: a strategy chooses how much liquidity it has,",
+        "not where. A real range stops earning and losing per unit once the price leaves it, while the control does",
+        "not, so for a real static range the rule does not score zero once the price leaves its range, and the result",
+        "then depends on when checkpoints fall. An external audit measured it on the hook (Nov 30, 2026); see",
+        "README, \"A static range the price leaves is not scored at zero\".",
+        "",
         "| Strategy | " + " | ".join(rules()) + " |",
         "|---|" + "--:|" * len(rules()),
     ]
