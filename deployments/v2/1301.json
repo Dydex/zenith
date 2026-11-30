@@ -1,0 +1,12 @@
+{
+  "block": 69047220,
+  "chainId": 1301,
+  "fee": 3000,
+  "hook": "0x3940dC087ed6Dd8506b7edE8660283dA6081e080",
+  "initializer": "0xEFC8df3c41fB1A5fB7774D1F696A1568a091028A",
+  "poolManager": "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
+  "settler": "0x04b9f3ed4A71cfe18DE8191012f294A31F3437E5",
+  "tickSpacing": 60,
+  "token0": "0x378fAA47052e451f51D45a5d4446AbB0B85457e8",
+  "token1": "0xa4C5A9f75CCD4C2C6D6fa516f8fcb5DF3125FBc0"
+}
