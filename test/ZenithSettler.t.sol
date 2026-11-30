@@ -146,6 +146,7 @@ contract ZenithSettlerTest is ZenithTestBase {
         vm.warp(block.timestamp + hook.PERIOD() / 2);
         settler.release(sleeve);
         assertEq(hook.getSleeve(sleeve).idle1 - idleBefore, slashed / 2, "half released");
+        assertEq(settler.release(sleeve), 0, "nothing more vests in the same moment");
         vm.warp(block.timestamp + hook.PERIOD());
         settler.release(sleeve);
         assertEq(hook.getSleeve(sleeve).idle1 - idleBefore, slashed, "all of it reached the depositors");
@@ -180,6 +181,25 @@ contract ZenithSettlerTest is ZenithTestBase {
         (, int256 cumulative, int256 highWater,, uint256 feeOwed,,,) = settler.accounts(sleeve);
         assertEq(fee + feeOwed, 10e18, "fee paid plus owed is the bond, not 20% of the gain");
         assertEq(highWater, cumulative, "the whole gain counts towards the high-water mark");
+    }
+
+    /// @notice A slash is capped at the bond: a curator can lose at most what it has at stake.
+    function test_slashIsCappedAtTheBond() public {
+        _bond(10e18);
+        _shape(narrow);
+        vm.warp(block.timestamp + hook.PERIOD());
+        // Pretend the period ended far behind: 1,000 tokens of shortfall would be a 200-token slash.
+        ZenithHook.Score memory score = hook.getScore(sleeve);
+        score.lastExcess = -1000e18;
+        score.excess = 0;
+        vm.mockCall(address(hook), abi.encodeCall(ZenithHook.getScore, (sleeve)), abi.encode(score));
+        (,, uint256 slashed) = settler.settle(sleeve);
+        vm.clearMockedCalls();
+        (uint256 bond,,, int256 lowWater,, uint256 pending,,) = settler.accounts(sleeve);
+        assertEq(slashed, 10e18, "the whole bond, not 20% of the shortfall");
+        assertEq(bond, 0);
+        assertEq(pending, 10e18);
+        assertEq(lowWater, -1000e18, "the whole shortfall counts towards the low-water mark");
     }
 
     /// @notice A slash is not released into a sleeve nobody holds: a newcomer must not collect what was owed to those

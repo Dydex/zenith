@@ -170,6 +170,14 @@ contract ZenithAuditFixesTest is ZenithTestBase {
         settler.resume(sleeve);
     }
 
+    /// @notice A passive sleeve cannot be closed again: each close swaps through the pool.
+    function test_aPassiveSleeveCannotBeClosedAgain() public {
+        _tripOneSidedSleeve();
+        vm.roll(block.number + 1);
+        vm.expectRevert(ZenithSettler.AlreadyPassive.selector);
+        settler.forceClose(sleeve);
+    }
+
     // ------------------------------------------------------------------
     // M-4: nothing to close in an unshaped sleeve, and every deposit needs a bond
     // ------------------------------------------------------------------
