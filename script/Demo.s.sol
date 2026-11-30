@@ -48,28 +48,29 @@ contract Demo is Script {
         MockERC20 token1 = MockERC20(Currency.unwrap(key.currency1));
         for (uint256 i; i < 2; ++i) {
             MockERC20 token = i == 0 ? token0 : token1;
-            token.mint(me, 1_000e18);
+            token.mint(me, 10_000e18);
             token.approve(address(hook), type(uint256).max);
             token.approve(address(swapRouter), type(uint256).max);
             token.approve(address(liquidityRouter), type(uint256).max);
             token.approve(address(settler), type(uint256).max);
         }
 
-        // An ordinary LP, so swaps have depth beyond the sleeves.
-        liquidityRouter.modifyLiquidity(key, ModifyLiquidityParams(-6000, 6000, 100e18, bytes32(0)), "");
+        // An ordinary LP, so swaps have depth beyond the sleeves: a 1-token trade moves the price about 0.2%.
+        liquidityRouter.modifyLiquidity(key, ModifyLiquidityParams(-6000, 6000, 1_000e18, bytes32(0)), "");
 
         // The passive control, fully in range.
         uint256 control = hook.CONTROL_SLEEVE();
-        hook.fund(control, 10e18, 10e18);
+        hook.fund(control, 100e18, 100e18);
         hook.deployControl();
 
-        // A curator sleeve with a two-range shape. Here the broadcaster plays the curator.
+        // A curator sleeve with a two-range shape. Here the broadcaster plays the curator. The bond comes first: a
+        // deposit may not outgrow it, and it must be at least 5% of the sleeve's value (10 of 200 here).
         uint256 sleeve = hook.openSleeve(me);
-        hook.fund(sleeve, 10e18, 10e18);
-        settler.postBond(sleeve, 2e18); // at least 5% of the sleeve's value, before it may shape
+        settler.postBond(sleeve, 20e18);
+        hook.fund(sleeve, 100e18, 100e18);
         ZenithHook.Range[] memory shape = new ZenithHook.Range[](2);
-        shape[0] = ZenithHook.Range(-600, 600, 100e18);
-        shape[1] = ZenithHook.Range(-120, 120, 200e18);
+        shape[0] = ZenithHook.Range(-600, 600, 1_000e18);
+        shape[1] = ZenithHook.Range(-120, 120, 2_000e18);
         hook.setShape(sleeve, shape);
 
         // Trading in both directions.
