@@ -11,7 +11,73 @@ import { poolId } from "./pool";
  * polled live from the RPC. The public RPC prunes old logs and Blockscout rate-limits polling, so each does the part
  * it is good at.
  */
-const CHUNK = 50_000n;
+/**
+ * The gap between the snapshot and the head comes from Blockscout, which keeps every log. The RPCs cannot serve it:
+ * publicnode prunes old logs, and the official endpoint caps a request at 1,000 blocks while Unichain makes 86,400 a
+ * day. Blockscout limits each visitor's IP to a few requests a minute, so the app asks the site's own /api/logs, which
+ * fetches from Blockscout and caches each range at Vercel's edge for every visitor; the range ends on a WINDOW
+ * boundary, so every visitor in the same window asks for the same one. Without the function (local development, tests)
+ * the app asks Blockscout directly. The newest blocks, which Blockscout may not have indexed yet, come from the RPC.
+ */
+const BLOCKSCOUT = "https://unichain-sepolia.blockscout.com/api";
+const RPC_SPAN = 1_000n;
+const TAIL = 900n;
+const WINDOW = 1_200n;
+const BLOCKSCOUT_PAGE = 1_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function blockscoutPage(stream: Stream, from: bigint, to: bigint): Promise<RawLog[]> {
+  const params: Record<string, string> = {
+    module: "logs",
+    action: "getLogs",
+    fromBlock: from.toString(),
+    toBlock: to.toString(),
+    address: stream.address,
+  };
+  if (stream.topics?.[1]) params.topic1 = stream.topics[1];
+  const url = `${BLOCKSCOUT}?${new URLSearchParams(params)}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await fetch(url);
+    if (res.status === 429) {
+      await sleep(1500 * 2 ** attempt);
+      continue;
+    }
+    if (!res.ok) throw new Error(`Blockscout ${res.status}`);
+    const body = (await res.json()) as { result?: unknown; message?: string };
+    if (Array.isArray(body.result)) {
+      return (body.result as RawLog[]).map((l) => ({ ...l, topics: l.topics.filter((t): t is Hex => t !== null) }));
+    }
+    if (body.message === "No logs found" || body.result === null) return [];
+    throw new Error(`Blockscout: ${body.message}`);
+  }
+  throw new Error("Blockscout kept rate-limiting");
+}
+
+/** A range from the site's cached /api/logs function, or null where there is none. */
+async function cachedLogs(stream: Stream, from: bigint, to: bigint): Promise<RawLog[] | null> {
+  if (typeof window === "undefined" || !window.location.protocol.startsWith("http")) return null;
+  try {
+    const res = await fetch(`/api/logs?source=${stream.source}&from=${from}&to=${to}`);
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
+    return ((await res.json()) as { logs: RawLog[] }).logs;
+  } catch {
+    return null;
+  }
+}
+
+/** Every log of a stream in [from, to] from Blockscout, a page at a time. */
+async function blockscoutLogs(stream: Stream, from: bigint, to: bigint): Promise<RawLog[]> {
+  const found: RawLog[] = [];
+  for (let start = from; ; ) {
+    const batch = await blockscoutPage(stream, start, to);
+    found.push(...batch);
+    if (batch.length < BLOCKSCOUT_PAGE) return found;
+    // A full page restarts at its last block; duplicates are dropped when merged.
+    const last = hexToBigInt(batch[batch.length - 1].blockNumber);
+    if (last === start) throw new Error(`more than a page of logs in block ${start}`);
+    start = last;
+  }
+}
 
 export type Source = "hook" | "settler" | "keeper" | "pool";
 
@@ -110,7 +176,8 @@ export class EventLog {
       const from = this.next.get(stream.source)!;
       if (from > latest.number) continue;
       const batch: ChainEvent[] = [];
-      for (const raw of await this.fetchRange(stream, from, latest.number)) {
+      const raws = await this.fetchRange(stream, from, latest.number);
+      for (const raw of raws) {
         const e = decode(stream, raw, this.timestamp);
         if (e) batch.push(e);
       }
@@ -131,8 +198,14 @@ export class EventLog {
 
   private async fetchRange(stream: Stream, from: bigint, to: bigint): Promise<RawLog[]> {
     const found: RawLog[] = [];
-    for (let start = from; start <= to; start += CHUNK) {
-      const end = start + CHUNK - 1n < to ? start + CHUNK - 1n : to;
+    let start = from;
+    const until = ((to - TAIL) / WINDOW) * WINDOW; // on a window boundary, at least TAIL behind the head
+    if (until >= from) {
+      found.push(...((await cachedLogs(stream, from, until)) ?? (await blockscoutLogs(stream, from, until))));
+      start = until + 1n;
+    }
+    for (; start <= to; start += RPC_SPAN) {
+      const end = start + RPC_SPAN - 1n < to ? start + RPC_SPAN - 1n : to;
       const logs = await unichainClient.request({
         method: "eth_getLogs",
         params: [{ address: stream.address, topics: stream.topics as never, fromBlock: toHex(start), toBlock: toHex(end) }],
