@@ -68,8 +68,10 @@ mutate "scores valued at the spot price, not the block-open price" \
 mutate "a checkpoint values only the control and the sleeve acted on" \
     's/_accrue(id, sqrtPriceX96, tick, id == CONTROL_SLEEVE || id == sleeveId);/if (id == CONTROL_SLEEVE || id == sleeveId) _accrue(id, sqrtPriceX96, tick, true);/' \
     ZenithAttacksTest
+# The bond check at the end of a deposit (setShape has its own).
+fund_bond=$(awk '/A deposit may not outgrow/{f=1} f && /_requireBonded\(sleeveId\);/{print NR; exit}' "$BACKUP/ZenithHook.sol")
 mutate "a deposit may outgrow the curator's bond" \
-    's/if (_ranges\[sleeveId\].length > 0) _requireBonded(sleeveId);/if (false) _requireBonded(sleeveId);/' \
+    "${fund_bond}s/_requireBonded(sleeveId);/if (false) _requireBonded(sleeveId);/" \
     ZenithAttacksTest
 mutate "curators may shape with no live control" \
     's/if (controlIndexStart == 0) revert NoControl();/if (false) revert NoControl();/' \
@@ -91,7 +93,7 @@ mutate "slash kept by the settler instead of reaching depositors" \
     's/hook.settle(sleeveId, int256(released), address(0), false);/hook.settle(sleeveId, 0, address(0), false);/' \
     ZenithSettlerTest settler
 mutate "fee not capped at the bond" \
-    's/account.feeOwed += fee < account.bond ? fee : account.bond;/account.feeOwed += fee;/' \
+    's/account.feeOwed += fee < cap ? fee : cap;/account.feeOwed += fee;/' \
     ZenithSettlerTest settler
 mutate "slash released into a sleeve nobody holds" \
     's/if (hook.totalShares(sleeveId) == 0) {/if (false) {/' \
@@ -100,7 +102,7 @@ mutate "the breaker never trips" \
     's/return relative \* BPS < breaker.peak \* (BPS - BREAKER_BPS);/return false;/' \
     ZenithBreakerTest settler
 mutate "a tripped sleeve does not lock its curator out" \
-    's/if (breakers\[sleeveId\].passive) return false;/if (false) return false;/' \
+    's/if (breakers\[sleeveId\].passive || hook.totalShares(0) == 0) return false;/if (hook.totalShares(0) == 0) return false;/' \
     ZenithBreakerTest settler
 mutate "uncollected fees left out of a sleeve's value" \
     's/        amount0 += fees0;/        amount0 += 0;/' \
@@ -115,6 +117,43 @@ mutate "keeper never releases vested slashes" \
 mutate "reactive contract trusts a Cron topic from any emitter" \
     's/ || log.contractAddress != LEGACY_SYSTEM) return;/) return;/' \
     ZenithReactiveTest reactive
+
+# Found by the v2 audit (Nov 30): each fix, and the gaps the audit's own mutants showed.
+open_line=$(awk '/function _checkpoint\(/{f=1} f && /_open = BlockOpen/{print NR; exit}' "$BACKUP/ZenithHook.sol")
+mutate "the hook's own swap can move the block-open price" \
+    "${open_line}s/_open = BlockOpen(sqrtPriceX96, tick, uint64(block.number));//" \
+    ZenithAuditFixesTest
+mutate "a deposit into an unshaped sleeve skips the bond check" \
+    "${fund_bond}s/_requireBonded(sleeveId);/if (_ranges[sleeveId].length > 0) _requireBonded(sleeveId);/" \
+    ZenithAuditFixesTest
+mutate "a bond topped up mid-period raises the fee cap" \
+    's/uint256 cap = feeCap\[sleeveId\] < account.bond ? feeCap\[sleeveId\] : account.bond;/uint256 cap = account.bond;/' \
+    ZenithAuditFixesTest settler
+mutate "a sleeve without a control is still managed" \
+    's/if (breakers\[sleeveId\].passive || hook.totalShares(0) == 0) return false;/if (breakers[sleeveId].passive) return false;/' \
+    ZenithAuditFixesTest settler
+mutate "a period without a control is scored" \
+    's/excess = hook.totalShares(0) == 0 ? int256(0) : hook.getScore(sleeveId).lastExcess;/excess = hook.getScore(sleeveId).lastExcess;/' \
+    ZenithAuditFixesTest settler
+mutate "a tripped curator resumes while depositors remain" \
+    's/if (breaker.tripped) revert CannotResume();//' \
+    ZenithAuditFixesTest settler
+mutate "an unshaped sleeve can be force-closed" \
+    's/if (sleeveId == 0 || hook.getRanges(sleeveId).length == 0) revert NothingToClose();/if (sleeveId == 0) revert NothingToClose();/' \
+    ZenithAuditFixesTest settler
+mutate "the control refuses deposits" \
+    's/if (sleeveId == 0) return true;/if (false) return true;/' \
+    ZenithAuditFixesTest settler
+mutate "a passive sleeve can be closed again" \
+    's/if (breakers\[sleeveId\].passive) revert AlreadyPassive();//' \
+    ZenithAuditFixesTest settler
+mutate "slash not capped at the bond" \
+    's/if (slashed > account.bond) slashed = account.bond;//' \
+    ZenithSettlerTest settler
+release_line=$(awk '/account.pending = pending - released;/{f=1} f && /account.lastRelease = /{print NR; exit}' "$BACKUP/ZenithSettler.sol")
+mutate "a release does not advance the schedule (over-releases)" \
+    "${release_line}s/account.lastRelease = uint64(block.timestamp);//" \
+    ZenithSettlerTest settler
 
 if [ "$survived" -gt 0 ]; then
     echo "$survived mutant(s) survived"
