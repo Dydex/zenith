@@ -5,6 +5,7 @@ import { zenithSettlerAbi } from "../generated/abis";
 import { deployment } from "../generated/deployment";
 import history from "../generated/history.json";
 import { unichainClient } from "../lib/chains";
+import { isFork } from "../lib/fork";
 import type { ZenithState } from "./state";
 
 /** One sleeve at one moment: value per share against the control's (1 = level) and the breaker's best so far. */
@@ -104,7 +105,8 @@ export function useSeries(state: ZenithState | undefined): Series {
   useEffect(() => {
     if (!state) return;
     const block = Number(state.block);
-    if (block - lastBlock.current < 15) return; // one point every 15 blocks or more
+    // One point every 15 blocks live, a block a second; on a fork, blocks come only with transactions, so every one.
+    if (block - lastBlock.current < (isFork ? 1 : 15)) return;
     lastBlock.current = block;
     setLive((prev) => {
       const next: Series = { ...prev };
