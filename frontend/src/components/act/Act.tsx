@@ -42,7 +42,7 @@ export function Act({ state, events }: { state: ZenithState; events?: ChainEvent
         {tab === "tokens" && <Faucet user={user} />}
         {tab === "trade" && <Trade state={state} user={user} />}
         {tab === "deposit" && <Deposit state={state} user={user} events={events} />}
-        {tab === "curate" && <Curate state={state} user={user} events={events} />}
+        {tab === "curate" && <Curate state={state} user={user} />}
       </div>
     </div>
   );

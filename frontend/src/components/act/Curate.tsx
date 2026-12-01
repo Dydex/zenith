@@ -5,8 +5,7 @@ import type { Abi, Address } from "viem";
 import { zenithHookAbi, zenithSettlerAbi } from "../../generated/abis";
 import { deployment } from "../../generated/deployment";
 import type { Range, Sleeve, UserState, ZenithState } from "../../data/state";
-import type { ChainEvent } from "../../lib/events";
-import { bondCover, holdings, sleeveColor, sleeveName, statusOf } from "../../lib/derive";
+import { bondCover, holdings, sleeveColor, sleeveName } from "../../lib/derive";
 import { fmtPrice, fmtToken, parseToken } from "../../lib/format";
 import { liquidityForAmounts, maxUsableTick, minUsableTick, positionCost, priceAtTick } from "../../lib/math";
 import { useTx } from "../../wallet/tx";
@@ -19,7 +18,7 @@ const settler = { address: deployment.unichain.settler as Address, abi: zenithSe
 const SPACING = 60;
 const snap = (t: number) => Math.round(t / SPACING) * SPACING;
 
-export function Curate({ state, user, events }: { state: ZenithState; user?: UserState; events?: ChainEvent[] }) {
+export function Curate({ state, user }: { state: ZenithState; user?: UserState }) {
   const { account } = useWallet();
   const { send, busy } = useTx();
   const mine = state.sleeves.filter((s) => s.id !== 0 && account && s.curator.toLowerCase() === account.toLowerCase());
@@ -53,7 +52,7 @@ export function Curate({ state, user, events }: { state: ZenithState; user?: Use
             </button>
           </div>
           {sleeve ? (
-            <CuratorDesk key={sleeve.id} state={state} sleeve={sleeve} user={user} events={events} />
+            <CuratorDesk key={sleeve.id} state={state} sleeve={sleeve} user={user} />
           ) : (
             <ol className="steps small">
               <li>Open a sleeve: you become its curator. It holds no money yet.</li>
@@ -68,9 +67,8 @@ export function Curate({ state, user, events }: { state: ZenithState; user?: Use
   );
 }
 
-function CuratorDesk({ state, sleeve, user, events }: { state: ZenithState; sleeve: Sleeve; user?: UserState; events?: ChainEvent[] }) {
+function CuratorDesk({ state, sleeve, user }: { state: ZenithState; sleeve: Sleeve; user?: UserState }) {
   const { send, approve, busy } = useTx();
-  const status = statusOf(sleeve, events);
   const { bond, required, cover } = bondCover(sleeve, state.bondBps);
   // Default to twice what the sleeve needs now, so it has room to grow; 2 zETH for a sleeve not funded yet.
   const [bondIn, setBondIn] = useState(() => {
@@ -103,11 +101,13 @@ function CuratorDesk({ state, sleeve, user, events }: { state: ZenithState; slee
         ))}
       </div>
 
-      {(status === "tripped" || status === "closed") && (
+      {sleeve.breaker?.passive && (
         <div className="panel panel-pad small warn-panel">
-          {status === "tripped"
-            ? "The breaker tripped: this sleeve is passive at full range. You can resume once every depositor has left."
-            : "The bond fell short and the sleeve was moved to full range. Post more bond, then resume."}
+          {sleeve.totalShares === 0n
+            ? "Every depositor has left this passive sleeve, so you can resume it now, starting afresh."
+            : sleeve.breaker.tripped
+              ? "The breaker tripped: this sleeve is passive at full range. You can resume once every depositor has left."
+              : "The bond fell short or the twin was withdrawn, and the sleeve was moved to full range. Post more bond, then resume."}
           <div style={{ marginTop: 8 }}>
             <button className="btn small" disabled={busy} onClick={() => send(`Resume ${sleeveName(sleeve.id)}`, { ...settler, functionName: "resume", args: [BigInt(sleeve.id)] })}>
               Resume managing
@@ -131,9 +131,57 @@ function CuratorDesk({ state, sleeve, user, events }: { state: ZenithState; slee
           <button className="btn block" disabled={busy || !bondAmount} onClick={postBond}>
             Post bond
           </button>
+          <StepDown sleeve={sleeve} />
         </div>
         <ShapeEditor state={state} sleeve={sleeve} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * Leaving: pull all liquidity out with an empty shape, then take the bond back. The settler returns the bond only once
+ * the sleeve holds no liquidity and has nothing left to settle: no excess in the running period and no liquidity at
+ * its start, which the settlement closing the period the curator stepped down in gives it.
+ */
+function StepDown({ sleeve }: { sleeve: Sleeve }) {
+  const { send, busy } = useTx();
+  const { account } = useWallet();
+  const bond = sleeve.account?.bond ?? 0n;
+  const shaped = sleeve.ranges.length > 0 && !sleeve.breaker?.passive;
+  const free = sleeve.ranges.length === 0 && sleeve.score.startInRange === 0n && sleeve.score.excess === 0n;
+  return (
+    <div className="stack" style={{ gap: 6, marginTop: 4 }}>
+      <div className="row-wrap">
+        <button
+          className="btn small ghost"
+          disabled={busy || !shaped}
+          title={shaped ? "Remove every range: the sleeve's money goes back to idle" : "The sleeve holds no shape of yours"}
+          onClick={() => send(`Step down from ${sleeveName(sleeve.id)}`, { ...hook, functionName: "setShape", args: [BigInt(sleeve.id), []] })}
+        >
+          Step down
+        </button>
+        <button
+          className="btn small ghost"
+          disabled={busy || !free || bond === 0n}
+          onClick={() =>
+            send(`Withdraw the bond from ${sleeveName(sleeve.id)}`, {
+              ...settler,
+              functionName: "withdrawBond",
+              args: [BigInt(sleeve.id), bond, account],
+            })
+          }
+        >
+          Withdraw bond
+        </button>
+      </div>
+      <span className="tiny muted">
+        {free
+          ? "Nothing left to settle: the bond can come back."
+          : sleeve.ranges.length > 0
+            ? "To take the bond back, step down first, then let the period settle."
+            : "Stepped down. The bond comes back once the period it was managing in has settled."}
+      </span>
     </div>
   );
 }
