@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zenith: pitch deck</title>
+<meta name="description" content="Zenith, a Uniswap v4 hook where curators are paid only for beating a passive twin. UHI11 pitch deck.">
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:wght@400..700&family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">
+<style>
+html, body { margin: 0; height: 100%; background: #0b0a08; overflow: hidden; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 0 0; }
+#stage > section { position: absolute; inset: 0; width: 1920px; height: 1080px; box-sizing: border-box; overflow: hidden; display: none; }
+#stage > section.on { display: flex; }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 12px; align-items: center; padding: 10px; font: 14px 'Geist Mono', monospace; color: #bdb4a4; }
+#bar button { font: inherit; color: #efe9dc; background: #22201b; border: 1px solid #3a362e; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+@media print {
+  html, body { overflow: visible; height: auto; background: none; }
+  #bar { display: none; }
+  #stage { position: static; transform: none !important; width: auto; height: auto; }
+  #stage > section { position: relative; display: flex !important; page-break-after: always; }
+  @page { size: 1920px 1080px; margin: 0; }
+}
+:root {
+  --paper: #F3EFE6;
+  --paper-2: #E9E3D5;
+  --ink: #14110D;
+  --ink-2: #4A443B;
+  --ink-3: #6E665A;
+  --rule: #CFC6B4;
+  --blue: #2347D8;
+  --trip: #B23510;
+  --trip-bright: #E0431B;
+  --night: #14110D;
+  --night-ink: #EFE9DC;
+  --night-ink-2: #BDB4A4;
+  --serif: 'Newsreader', Georgia, serif;
+  --sans: 'Geist', Arial, sans-serif;
+  --mono: 'Geist Mono', 'Courier New', monospace;
+}
+
+body { font-family: var(--sans); color: var(--ink); }
+
+section {
+  padding: 128px 128px 160px;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  counter-increment: page;
+}
+section.alt { background: var(--paper-2); }
+section.night { background: var(--night); color: var(--night-ink); }
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 24px;
+  letter-spacing: 3px;
+  color: var(--trip);
+  margin: 0 0 24px;
+}
+section.night .eyebrow { color: var(--trip-bright); }
+
+h1 {
+  font-family: var(--serif);
+  font-size: 120px;
+  font-weight: 500;
+  line-height: 1.02;
+  margin: 0;
+}
+h2 {
+  font-family: var(--serif);
+  font-size: 72px;
+  font-weight: 500;
+  line-height: 1.08;
+  margin: 0;
+}
+h3 {
+  font-family: var(--sans);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 0 0 12px;
+}
+.lede {
+  font-size: 32px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  margin: 32px 0 0;
+}
+section.night .lede { color: var(--night-ink-2); }
+
+.body { font-size: 28px; line-height: 1.45; color: var(--ink-2); margin: 0; }
+section.night .body { color: var(--night-ink-2); }
+
+.spacer { flex: 1; }
+
+/* Footer band */
+.foot {
+  position: absolute;
+  left: 128px;
+  bottom: 64px;
+  width: 1664px;
+  display: flex;
+  justify-content: space-between;
+}
+.foot p { font-family: var(--mono); font-size: 24px; color: var(--ink-3); margin: 0; }
+section.night .foot p { color: var(--night-ink-2); }
+
+/* Big numbers */
+.stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 48px; margin-top: 64px; }
+.stat { border-top: 2px solid var(--ink); padding-top: 28px; }
+.stat .n { font-family: var(--serif); font-size: 120px; line-height: 1; margin: 0 0 20px; color: var(--ink); }
+.stat .t { font-size: 28px; line-height: 1.4; color: var(--ink-2); margin: 0; }
+.stat .n.red { color: var(--trip); }
+
+/* Cards */
+.cards { display: grid; gap: 32px; margin-top: 56px; }
+.cards.two { grid-template-columns: 1fr 1fr; }
+.cards.three { grid-template-columns: 1fr 1fr 1fr; }
+.card { background: #FBF9F4; border: 2px solid var(--rule); border-radius: 16px; padding: 36px 40px; }
+section.alt .card { background: var(--paper); }
+.card .k { font-family: var(--mono); font-size: 24px; color: var(--blue); margin: 0 0 16px; }
+.card .v { font-size: 28px; line-height: 1.45; color: var(--ink-2); margin: 0; }
+.card.good { border-color: var(--blue); }
+.card.bad { border-color: var(--trip); }
+.card.bad .k { color: var(--trip); }
+
+/* Flow diagram */
+.flow { display: flex; align-items: stretch; gap: 0; margin-top: 64px; }
+.node { flex: 1; border: 2px solid var(--night-ink-2); border-radius: 14px; padding: 28px 28px; }
+.node .k { font-family: var(--mono); font-size: 24px; color: var(--trip-bright); margin: 0 0 12px; }
+.node .v { font-family: var(--serif); font-size: 40px; line-height: 1.1; color: var(--night-ink); margin: 0 0 12px; }
+.node .s { font-size: 24px; line-height: 1.4; color: var(--night-ink-2); margin: 0; }
+.wire { width: 56px; align-self: center; border-top: 2px solid var(--trip-bright); }
+
+/* Tables */
+.tbl { width: 100%; margin-top: 56px; font-size: 30px; color: var(--ink); }
+
+/* Cover */
+section.cover { justify-content: space-between; padding: 128px; }
+.cover .mark { font-family: var(--serif); font-size: 200px; font-weight: 500; line-height: 1; margin: 0; }
+.cover .claim { font-family: var(--serif); font-size: 56px; line-height: 1.18; color: var(--ink); margin: 40px 0 0; width: 1500px; }
+.cover .claim i { color: var(--trip-bright); }
+.cover .meta { font-family: var(--mono); font-size: 24px; color: var(--ink-3); margin: 0; }
+
+/* Arrival motion */
+.rise { animation: rise 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 120ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+
+</style>
+</head>
+<body>
+<div id="stage">
+<section id="cover" class="cover" data-transition="fade">
+<p class="meta">UNISWAP V4 HOOK · UHI11 · ACTIVE MANAGEMENT AND CURATED LIQUIDITY</p>
+<div>
+<p class="mark rise">Zenith</p>
+<p class="claim rise" style="--i:1">Curators are paid for beating a <i>passive twin</i> in the same pool, and pay depositors when they fall behind it.</p>
+</div>
+<p class="meta">github.com/Dydex/zenith · zenith-hook.vercel.app</p>
+</section>
+<section id="problem" class="alt">
+<p class="eyebrow">THE PROBLEM</p>
+<h2>Managed liquidity is paid whether or not it beats a passive position.</h2>
+<div class="cards two">
+<div class="card bad rise" style="--i:1">
+<p class="k">TODAY</p>
+<p class="v">A vault manager rebalances pooled capital and takes a cut of the fees, good result or bad. Depositors are judged on total return, which mostly measures the market, not the manager.</p>
+</div>
+<div class="card good rise" style="--i:2">
+<p class="k">WHAT DEPOSITORS NEED</p>
+<p class="v">Pay that depends on skill measured against a benchmark nobody can move, and a curator with something at stake when it falls behind.</p>
+</div>
+</div>
+<div class="foot"><p>Zenith</p><p>Problem</p></div>
+</section>
+<section id="evidence">
+<p class="eyebrow">THE EVIDENCE · MAINNET, 2021–2024</p>
+<h2>I checked the vaults on mainnet before building anything.</h2>
+<div class="stats">
+<div class="stat rise" style="--i:1"><p class="n">57</p><p class="t">managed vaults minting into three ETH/stablecoin pools</p></div>
+<div class="stat rise" style="--i:2"><p class="n red">0 of 6</p><p class="t">that held real money for a quarter showed significant skill over a passive LP</p></div>
+<div class="stat rise" style="--i:3"><p class="n">4 of 6</p><p class="t">still took a cut of every fee, readable on chain</p></div>
+</div>
+<div class="foot"><p>Zenith</p><p>Source: evidence/ in the repo, reproducible offline</p></div>
+</section>
+<section id="idea" class="night">
+<p class="eyebrow">THE IDEA</p>
+<h2>One pool. Every curator next to a passive twin.</h2>
+<div class="flow">
+<div class="node rise" style="--i:1"><p class="k">DEPOSITORS</p><p class="v">Fund a sleeve</p><p class="s">Get shares, can leave at any time</p></div>
+<div class="wire"></div>
+<div class="node rise" style="--i:2"><p class="k">CURATOR</p><p class="v">Posts a bond and a shape</p><p class="s">Up to four ranges; never holds the money</p></div>
+<div class="wire"></div>
+<div class="node rise" style="--i:3"><p class="k">THE HOOK</p><p class="v">Places the shape</p><p class="s">With the sleeve’s own funds, in one v4 pool</p></div>
+<div class="wire"></div>
+<div class="node rise" style="--i:4"><p class="k">THE TWIN</p><p class="v">Full range, unmanaged</p><p class="s">Same swaps, same moments: the benchmark</p></div>
+</div>
+<p class="lede rise" style="--i:5">Because the twin faces the same flow in the same blocks, nothing about the market has to be estimated.</p>
+<div class="foot"><p>Zenith</p><p>How it works</p></div>
+</section>
+<section id="pay">
+<p class="eyebrow">HOW A CURATOR IS PAID</p>
+<h2>Scored on timing, against the twin. Settled every week.</h2>
+<div class="cards three">
+<div class="card rise" style="--i:1">
+<p class="k">THE SCORE</p>
+<p class="v">Per unit of liquidity, against the twin: putting liquidity in before a good stretch scores, before a loss costs. Parking one narrow range in range scores zero.</p>
+</div>
+<div class="card good rise" style="--i:2">
+<p class="k">A NEW HIGH</p>
+<p class="v">The curator is paid 20% of the gain in its running total of excess over the twin.</p>
+</div>
+<div class="card bad rise" style="--i:3">
+<p class="k">A NEW LOW</p>
+<p class="v">20% of the drop is taken from the curator’s bond and released to its depositors over the next week.</p>
+</div>
+</div>
+<p class="lede rise" style="--i:4">Both are capped at the bond the curator held through the week, so a curator can win at most what it has at stake.</p>
+<div class="foot"><p>Zenith</p><p>Settlement</p></div>
+</section>
+<section id="breaker" class="alt">
+<p class="eyebrow">THE CIRCUIT BREAKER</p>
+<h2>Five percent behind its best, a sleeve is taken out of the curator’s hands.</h2>
+<div style="display:grid; grid-template-columns: 1fr 1fr; gap:64px; margin-top:56px;">
+<div class="rise" style="--i:1">
+<p class="body">The score ignores price exposure, so the breaker watches value instead: the sleeve’s value per share against the twin’s, at the price the block opened at, fees included.</p>
+<p class="body" style="margin-top:28px;">Once it falls 5% below its best, anyone can trip it. The sleeve goes to full range, the curator is locked out until every depositor has left, and depositors can always withdraw.</p>
+</div>
+<div class="stat rise" style="--i:2">
+<p class="n red">−35% → −8%</p>
+<p class="t">The worst of six mainnet vaults against passive, replayed with a 5% breaker. Five of the six end better off.</p>
+</div>
+</div>
+<div class="foot"><p>Zenith</p><p>Source: evidence/BREAKER.md, daily samples, 0.5% rebalancing cost</p></div>
+</section>
+<section id="reactive" class="night">
+<p class="eyebrow">PARTNER INTEGRATION · REACTIVE NETWORK</p>
+<h2>No keeper bot. Reactive Network runs it, live.</h2>
+<div class="flow">
+<div class="node rise" style="--i:1"><p class="k">REACTIVE LASNA</p><p class="v">Cron tick</p><p class="s">Every 1,000 blocks, about 18 minutes</p></div>
+<div class="wire"></div>
+<div class="node rise" style="--i:2"><p class="k">REACTIVE LASNA</p><p class="v">ZenithReactive</p><p class="s">Requests a 5M-gas callback</p></div>
+<div class="wire"></div>
+<div class="node rise" style="--i:3"><p class="k">UNICHAIN SEPOLIA</p><p class="v">Callback proxy</p><p class="s">Vouches my contract asked</p></div>
+<div class="wire"></div>
+<div class="node rise" style="--i:4"><p class="k">UNICHAIN SEPOLIA</p><p class="v">ZenithKeeper</p><p class="s">Settles, trips, closes, rebalances or releases</p></div>
+</div>
+<p class="lede rise" style="--i:5">Callbacks land on chain with the full 5,000,000 gas requested. Every keeper action is also a public function, so Zenith keeps working if the automation stops.</p>
+<div class="foot"><p>Zenith</p><p>Built on reactive-lib-omni</p></div>
+</section>
+<section id="safety">
+<p class="eyebrow">BUILT TO RESIST MANIPULATION</p>
+<h2>Every rule was attacked before it shipped.</h2>
+<div class="cards two">
+<div class="card rise" style="--i:1">
+<p class="k">BLOCK-OPEN PRICE</p>
+<p class="v">Scores, bonds and the breaker all value at the price the block opened at, so pushing the price inside a block moves none of them.</p>
+</div>
+<div class="card rise" style="--i:2">
+<p class="k">STEADY PRICE TO ADD LIQUIDITY</p>
+<p class="v">Liquidity is only added within 30 ticks of the block’s open, so nobody can shape into a price they just pushed and trade back through it.</p>
+</div>
+<div class="card rise" style="--i:3">
+<p class="k">BONDED DEPOSITS</p>
+<p class="v">A deposit can never outgrow the curator’s bond, and a slash is released over a week, so neither can be sandwiched for profit.</p>
+</div>
+<div class="card rise" style="--i:4">
+<p class="k">TESTED</p>
+<p class="v">122 tests, including invariants and attack tests, and 34 deliberately planted bugs, every one caught.</p>
+</div>
+</div>
+<div class="foot"><p>Zenith</p><p>Threat model: docs/threat-model.md</p></div>
+</section>
+<section id="live" class="alt">
+<p class="eyebrow">LIVE ON UNICHAIN SEPOLIA</p>
+<div style="display:grid; grid-template-columns: 640px 1fr; gap:64px; margin-top:8px; align-items:center;">
+<div>
+<h2>Try it, or run every function yourself.</h2>
+<p class="body" style="margin-top:32px;"><b>Live:</b> mint, trade, deposit and curate from a wallet at zenith-hook.vercel.app, with Reactive’s callbacks arriving on chain.</p>
+<p class="body" style="margin-top:24px;"><b>On a local fork:</b> the app’s fork mode moves the clock forward, so a week’s settlement and slash release show in minutes.</p>
+</div>
+<img class="rise" style="--i:1; width:960px; height:600px; object-fit:contain; border:2px solid #CFC6B4; border-radius:12px; background:#F3EFE6;" src="/deck/live-app.png" alt="The Zenith app: sleeve 1 against the twin, live from Unichain Sepolia">
+</div>
+<div class="foot"><p>Zenith</p><p>Hook 0x9d0e…e080 · verified on Sourcify</p></div>
+</section>
+<section id="next">
+<p class="eyebrow">WHAT COMES NEXT</p>
+<h2>From a working hook to a production one.</h2>
+<div class="cards three">
+<div class="card rise" style="--i:1">
+<p class="k">RANGE-AWARE SCORING</p>
+<p class="v">Score each range against its own counterfactual, so a static range the price leaves also scores zero.</p>
+</div>
+<div class="card rise" style="--i:2">
+<p class="k">FEE EQUALISATION</p>
+<p class="v">Depositors who leave mid-period share that period’s fee and slash, as funds do.</p>
+</div>
+<div class="card rise" style="--i:3">
+<p class="k">A PERMANENT TWIN</p>
+<p class="v">Fund the benchmark from a contract that cannot withdraw, and let idle curator slots be reclaimed.</p>
+</div>
+</div>
+<div class="foot"><p>Zenith</p><p>Every known limit is listed in the README</p></div>
+</section>
+<section id="close" class="night" style="justify-content:space-between; padding:128px;">
+<p class="eyebrow">ZENITH</p>
+<div>
+<h1 class="rise">Paid only for beating passive.</h1>
+<p class="lede rise" style="--i:1; width:1500px;">Curators earn what they earn over a passive twin, depositors are repaid when they don’t, and Reactive Network runs the loop.</p>
+</div>
+<div style="display:flex; justify-content:space-between;">
+<p class="meta" style="font-family: var(--mono); font-size:28px; color: var(--night-ink); margin:0;">github.com/Dydex/zenith</p>
+<p class="meta" style="font-family: var(--mono); font-size:28px; color: var(--night-ink); margin:0;">zenith-hook.vercel.app</p>
+</div>
+</section>
+</div>
+<div id="bar"><button id="prev" aria-label="Previous slide">&larr;</button><span id="count"></span><button id="next" aria-label="Next slide">&rarr;</button></div>
+<script>
+const slides = [...document.querySelectorAll('#stage > section')];
+const stage = document.getElementById('stage');
+let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1));
+function fit() {
+  const s = Math.min(innerWidth / 1920, (innerHeight - 52) / 1080);
+  stage.style.transform = `translate(${-960 * s}px, ${-540 * s - 20}px) scale(${s})`;
+}
+function show(n) {
+  i = Math.max(0, Math.min(slides.length - 1, n));
+  slides.forEach((el, k) => el.classList.toggle('on', k === i));
+  document.getElementById('count').textContent = `${i + 1} / ${slides.length}`;
+  history.replaceState(null, '', '#' + (i + 1));
+}
+addEventListener('resize', fit);
+addEventListener('keydown', (e) => {
+  if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) show(i + 1);
+  if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) show(i - 1);
+  if (e.key === 'Home') show(0);
+  if (e.key === 'End') show(slides.length - 1);
+});
+stage.addEventListener('click', () => show(i + 1));
+document.getElementById('prev').onclick = () => show(i - 1);
+document.getElementById('next').onclick = () => show(i + 1);
+fit(); show(i);
+</script>
+</body>
+</html>

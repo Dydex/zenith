@@ -17,6 +17,7 @@ Measured on mainnet, six managed Uniswap v3 vaults showed no significant skill o
 | Tests | 122 tests, including 6 invariants, 13 attack tests, 9 circuit-breaker tests, 9 regressions for an external audit's findings, twin-position fee tests and gas measurements; 34 planted bugs, all caught |
 | Evidence | A study of 57 mainnet vaults, an attack on six scoring rules with mainnet data that chose Zenith's, and a replay of the circuit breaker on six of those vaults ([`evidence/`](evidence/)) |
 | Frontend | [zenith-hook.vercel.app](https://zenith-hook.vercel.app): the pool, the scoreboard, the breaker's race against the twin and the Reactive loop, live; mint, trade, deposit and curate from a wallet |
+| Slides | [zenith-hook.vercel.app/deck](https://zenith-hook.vercel.app/deck): the pitch in eleven slides (arrow keys to move) |
 
 ## Partner integration: Reactive Network
 
