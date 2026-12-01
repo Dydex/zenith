@@ -11,10 +11,10 @@ Measured on mainnet, six managed Uniswap v3 vaults showed no significant skill o
 | | |
 | --- | --- |
 | Theme | UHI-11, Active Management and Curated Liquidity |
-| Network | Unichain Sepolia, hook [`0x3940dC087ed6Dd8506b7edE8660283dA6081e080`](https://sepolia.uniscan.xyz/address/0x3940dC087ed6Dd8506b7edE8660283dA6081e080), verified on Sourcify |
-| Partner | Reactive Network, live on Reactive Lasna: Cron callbacks reach the keeper on chain ([first one](https://sepolia.uniscan.xyz/tx/0xda9e3d0527d501c40119349f66766d8132002e495ace1d2ba61d923f583eaacc)) |
+| Network | Unichain Sepolia, hook [`0x9d0eFd06215899F5614f7aC527c729e3Dd6dE080`](https://sepolia.uniscan.xyz/address/0x9d0eFd06215899F5614f7aC527c729e3Dd6dE080), verified on Sourcify |
+| Partner | Reactive Network, live on Reactive Lasna: Cron callbacks reach the keeper on chain ([first one](https://sepolia.uniscan.xyz/tx/0x085d14ff62defa1085023c5aea47a917bb8ba0e279a333e9b41da526963632e8)) |
 | Contracts | Hook, settler, maths library, keeper and reactive contract, every one under the 24 KB limit |
-| Tests | 112 tests, including 6 invariants, 13 attack tests, 9 circuit-breaker tests, twin-position fee tests and gas measurements; 23 planted bugs, all caught |
+| Tests | 122 tests, including 6 invariants, 13 attack tests, 9 circuit-breaker tests, 9 regressions for an external audit's findings, twin-position fee tests and gas measurements; 34 planted bugs, all caught |
 | Evidence | A study of 57 mainnet vaults, an attack on six scoring rules with mainnet data that chose Zenith's, and a replay of the circuit breaker on six of those vaults ([`evidence/`](evidence/)) |
 | Frontend | [zenith-hook.vercel.app](https://zenith-hook.vercel.app): the pool, the scoreboard, the breaker's race against the twin and the Reactive loop, live; mint, trade, deposit and curate from a wallet |
 
@@ -229,7 +229,7 @@ The hook has 37 bytes to spare, which is why new features go into the settler an
 
 Our first Reactive contract was built on Reactive's legacy library. It deployed and verified, but Lasna never counted its subscriptions and it never reacted: Reactive had moved to Reactive Omni, with a new system contract, `react` called directly, and callbacks requested from the system contract. We rebuilt the keeper and reactive contract on [`reactive-lib-omni`](https://github.com/Reactive-Network/reactive-lib-omni), which needs Solidity 0.8.29 or later, while the deployed hook stays on 0.8.26. The two meet through ABI-identical interfaces ([`src/interfaces/IZenith.sol`](src/interfaces/IZenith.sol)), and the tests deploy the new contracts from their compiled artifacts.
 
-The keeper accepts a callback only from Reactive's callback proxy, and only when the proxy reports that our own reactive contract asked for it. One failing sleeve never blocks the others, and a sweep that runs low on gas stops before a sleeve it might not finish and resumes there on the next tick. Every checkpoint values every sleeve, so the heaviest sweeps are of a full pool, three curators with four ranges each. A whole sweep that settles all three and pays a fee costs 2.62M gas, one that settles and slashes 2.15M, one that trips a breaker 1.96M and one that force-closes 1.66M ([`test/ZenithReactive.t.sol`](test/ZenithReactive.t.sol)). Each is a whole sweep, so one sleeve's visit costs less, and each fits inside the 3.5M the keeper keeps back for a single sleeve. The keeper asks Reactive for 5M per callback, so every tick finishes at least one sleeve. Reactive's relayer honours the requested limit: the first callback on this deployment arrived with exactly 5,000,000 gas and used 361,109.
+The keeper accepts a callback only from Reactive's callback proxy, and only when the proxy reports that our own reactive contract asked for it. One failing sleeve never blocks the others, and a sweep that runs low on gas stops before a sleeve it might not finish and resumes there on the next tick. Every checkpoint values every sleeve, so the heaviest sweeps are of a full pool, three curators with four ranges each. A whole sweep that settles all three and pays a fee costs 2.62M gas, one that settles and slashes 2.15M, one that trips a breaker 1.96M and one that force-closes 1.66M ([`test/ZenithReactive.t.sol`](test/ZenithReactive.t.sol)). Each is a whole sweep, so one sleeve's visit costs less, and each fits inside the 3.5M the keeper keeps back for a single sleeve. The keeper asks Reactive for 5M per callback, so every tick finishes at least one sleeve. Reactive's relayer honours the requested limit: the first callback on this deployment arrived with exactly 5,000,000 gas and used 362,064.
 
 ---
 
@@ -262,11 +262,11 @@ Every operation checkpoints the control as well as the sleeve, which is most of 
 ## Security and testing
 
 ```bash
-forge test                                        # 112 tests; Foundry 1.10 counts the 6 invariants as one, so 107
+forge test                                        # 122 tests; Foundry 1.10 counts the 6 invariants as one, so 117
 forge test --match-contract ZenithGasTest -vv     # the gas tables above
 forge test --match-contract ZenithAttacksTest -vv # the attack numbers above
 forge test --match-contract ZenithBreakerTest -vv # the breaker numbers above
-script/mutation.sh                                # plants 23 bugs, expects every one caught
+script/mutation.sh                                # plants 34 bugs, expects every one caught
 ```
 
 - **Invariants** ([`test/invariant/`](test/invariant/)): a handler drives random funding, withdrawals, reshapes, swaps, pokes and control redeploys, 64 calls deep in CI and 128 in the deep profile. After every call:
@@ -277,9 +277,9 @@ script/mutation.sh                                # plants 23 bugs, expects ever
   5. every share is owned
   6. a sleeve's collected fees never decrease
 - **Twin positions:** every sleeve and the control earn exactly what a standalone v4 position with the same range and liquidity earns, to the wei, fuzzed over random swaps ([`test/ZenithTwinFees.t.sol`](test/ZenithTwinFees.t.sol)).
-- **Attacks:** the thirteen attack tests above, the scoring tests for every no-skill strategy, and the nine breaker tests.
-- **Mutation check:** [`script/mutation.sh`](script/mutation.sh) plants 23 bugs one at a time, such as a shared position salt, a one-wei fee skim, scoring against current liquidity, spot-price valuation, a checkpoint that skips the other sleeves, a deposit that outgrows the bond, an uncapped fee, a breaker that never trips, a tripped curator who can still shape, uncollected fees left out of a sleeve's value, and a reactive contract that trusts a lookalike Cron event. The tests catch all 23.
-- **Coverage:** 97.4% of lines, 96.3% of statements, 97.2% of functions and 78.8% of branches across `src/` (`forge coverage --ir-minimum --report summary --no-match-coverage "(^test|^script|^lib/)"`).
+- **Attacks:** the thirteen attack tests above, the scoring tests for every no-skill strategy, the nine breaker tests, and nine regressions for the audit's findings ([`test/ZenithAuditFixes.t.sol`](test/ZenithAuditFixes.t.sol)).
+- **Mutation check:** [`script/mutation.sh`](script/mutation.sh) plants 34 bugs one at a time, such as a shared position salt, a one-wei fee skim, scoring against current liquidity, spot-price valuation, a checkpoint that skips the other sleeves, a deposit that outgrows the bond, an uncapped fee, a breaker that never trips, a tripped curator who can still shape, uncollected fees left out of a sleeve's value, and a reactive contract that trusts a lookalike Cron event. Eleven were added for the audit: one per fix, such as a checkpoint that does not record the block-open price or a tripped curator who can resume, and the gaps its own mutants showed, such as a slash larger than the bond or a release that does not advance. The tests catch all 34.
+- **Coverage:** 96.4% of lines, 95.7% of statements, 97.7% of functions and 85.2% of branches across `src/`, measured with Foundry 1.10.1 (`forge coverage --ir-minimum --report summary --no-match-coverage "(^test|^script|^lib/)"`).
 - **No admin.** The hook has no owner, no upgrade path and no pause, and every parameter is a constant. The initializer can bind one pool and set the settler once; the reactive contract's deployer can name its keeper once.
 
 Identity never comes from a hook callback's `sender`, which is the router. Deposits, shapes and bonds go through Zenith's own entry points and use `msg.sender`.
@@ -316,24 +316,24 @@ No callback changes a swap. The pool has a static 0.30% fee and routes like any 
 
 ## Live on Unichain Sepolia and Reactive Lasna
 
-Deployed on Nov 28, 2026, with the circuit breaker and the fixes for what our attack tests found in the first deployment. Every contract, demo tokens included, is verified on [Sourcify](https://sourcify.dev/); the demo tokens are solmate's `MockERC20`.
+Deployed on Nov 30, 2026: the third deployment, with the fixes for what an external audit found in the second ([`deployments/v2/`](deployments/v2/)). Every contract, demo tokens included, is verified on [Sourcify](https://sourcify.dev/); the demo tokens are solmate's `MockERC20`.
 
 | Contract | Chain | Address |
 | --- | --- | --- |
-| ZenithHook | Unichain Sepolia | [`0x3940dC087ed6Dd8506b7edE8660283dA6081e080`](https://sepolia.uniscan.xyz/address/0x3940dC087ed6Dd8506b7edE8660283dA6081e080) |
-| ZenithSettler | Unichain Sepolia | [`0x04b9f3ed4A71cfe18DE8191012f294A31F3437E5`](https://sepolia.uniscan.xyz/address/0x04b9f3ed4A71cfe18DE8191012f294A31F3437E5) |
+| ZenithHook | Unichain Sepolia | [`0x9d0eFd06215899F5614f7aC527c729e3Dd6dE080`](https://sepolia.uniscan.xyz/address/0x9d0eFd06215899F5614f7aC527c729e3Dd6dE080) |
+| ZenithSettler | Unichain Sepolia | [`0x0F88c668bc4FD2eb23aC8C8Bff596B55Eb84bA69`](https://sepolia.uniscan.xyz/address/0x0F88c668bc4FD2eb23aC8C8Bff596B55Eb84bA69) |
 | ZenithMath | Unichain Sepolia | [`0x3726D22Ad77017227c9E139a73DAE1A0a53Dc314`](https://sepolia.uniscan.xyz/address/0x3726D22Ad77017227c9E139a73DAE1A0a53Dc314) |
-| ZenithKeeper | Unichain Sepolia | [`0x18956AAAa93ECC4C0dE19D4Ddd79dBD18c4a8367`](https://sepolia.uniscan.xyz/address/0x18956AAAa93ECC4C0dE19D4Ddd79dBD18c4a8367) |
-| ZenithReactive | Reactive Lasna | [`0x6818aFA8A281e560812712fe252353dEE23DeE9C`](https://lasna.reactscan.net/address/0x6818aFA8A281e560812712fe252353dEE23DeE9C) |
-| zUSD, demo token0 | Unichain Sepolia | [`0x378fAA47052e451f51D45a5d4446AbB0B85457e8`](https://sepolia.uniscan.xyz/address/0x378fAA47052e451f51D45a5d4446AbB0B85457e8) |
-| zETH, demo token1 | Unichain Sepolia | [`0xa4C5A9f75CCD4C2C6D6fa516f8fcb5DF3125FBc0`](https://sepolia.uniscan.xyz/address/0xa4C5A9f75CCD4C2C6D6fa516f8fcb5DF3125FBc0) |
+| ZenithKeeper | Unichain Sepolia | [`0x40E93646c2E31f390E734C62b33f9A7e589aC95A`](https://sepolia.uniscan.xyz/address/0x40E93646c2E31f390E734C62b33f9A7e589aC95A) |
+| ZenithReactive | Reactive Lasna | [`0xCdd97A3B6D5A4c1426aa6A92DC576443428Da5f7`](https://lasna.reactscan.net/address/0xCdd97A3B6D5A4c1426aa6A92DC576443428Da5f7) |
+| zUSD, demo token0 | Unichain Sepolia | [`0x40ADac60aae076D45Ad6D2cd38CC19EA16049E05`](https://sepolia.uniscan.xyz/address/0x40ADac60aae076D45Ad6D2cd38CC19EA16049E05) |
+| zETH, demo token1 | Unichain Sepolia | [`0xF854d8AB5F8A53D78c17b16062E60eE0308e5d0f`](https://sepolia.uniscan.xyz/address/0xF854d8AB5F8A53D78c17b16062E60eE0308e5d0f) |
 | Uniswap v4 PoolManager | Unichain Sepolia | [`0x00B036B58a818B1BC34d502D3fE730Db729e62AC`](https://sepolia.uniscan.xyz/address/0x00B036B58a818B1BC34d502D3fE730Db729e62AC) |
 
-Pool ID: `0x715e4aa243b3191eda2ab214ad28988c9597f770e8056661a700db4c26d590e5` (0.30% fee, tick spacing 60). [`script/Demo.s.sol`](script/Demo.s.sol) funded the control, opened a bonded curator sleeve with a two-range shape and traded through it.
+Pool ID: `0xd1a2777327b2191da0ee9fff67c0878435a7c660a30d9291278df6e6c7251c2e` (0.30% fee, tick spacing 60). [`script/Demo.s.sol`](script/Demo.s.sol) added an ordinary LP's liquidity, funded the control with 100 of each token, opened a curator sleeve bonded with 20 zETH, funded it with 100 of each and gave it a two-range shape, and traded through it.
 
-**The automation runs live.** The first Cron callback reached the keeper in [`0xda9e…aacc`](https://sepolia.uniscan.xyz/tx/0xda9e3d0527d501c40119349f66766d8132002e495ace1d2ba61d923f583eaacc): Reactive's relayer called the callback proxy, the proxy called `ZenithKeeper.tick`, and the keeper swept the pool's curator sleeve (`Swept(1, 0, 0, 0, 0)`: visited, nothing due yet). Each tick since leaves the same event on the [keeper](https://sepolia.uniscan.xyz/address/0x18956AAAa93ECC4C0dE19D4Ddd79dBD18c4a8367).
+**The automation runs live.** The first Cron callback reached the keeper in [`0x085d…2e8`](https://sepolia.uniscan.xyz/tx/0x085d14ff62defa1085023c5aea47a917bb8ba0e279a333e9b41da526963632e8): Reactive's relayer called the callback proxy, the proxy called `ZenithKeeper.tick`, and the keeper swept the pool's curator sleeve (`Swept(1, 0, 0, 0, 0)`: visited, nothing due yet). Each tick since leaves the same event on the [keeper](https://sepolia.uniscan.xyz/address/0x40E93646c2E31f390E734C62b33f9A7e589aC95A).
 
-The first deployment is still on chain, with the problems that retired it, in [`deployments/v1/`](deployments/v1/). Our first keeper and reactive contract, built on Reactive's legacy library, are in [`deployments/legacy/`](deployments/legacy/).
+The first two deployments are still on chain, with the problems that retired them, in [`deployments/v1/`](deployments/v1/) and [`deployments/v2/`](deployments/v2/). Our first keeper and reactive contract, built on Reactive's legacy library, are in [`deployments/legacy/`](deployments/legacy/).
 
 ### Trade through the pool yourself
 
@@ -341,9 +341,9 @@ The demo tokens are open-mint. With a little Unichain Sepolia ETH, mint some zUS
 
 ```bash
 RPC=https://sepolia.unichain.org
-ZUSD=0x378fAA47052e451f51D45a5d4446AbB0B85457e8
-ZETH=0xa4C5A9f75CCD4C2C6D6fa516f8fcb5DF3125FBc0
-HOOK=0x3940dC087ed6Dd8506b7edE8660283dA6081e080
+ZUSD=0x40ADac60aae076D45Ad6D2cd38CC19EA16049E05
+ZETH=0xF854d8AB5F8A53D78c17b16062E60eE0308e5d0f
+HOOK=0x9d0eFd06215899F5614f7aC527c729e3Dd6dE080
 ROUTER=0x9140a78c1A137c7fF1c151EC8231272aF78a99A4
 
 cast send $ZUSD "mint(address,uint256)" <your address> 10ether --rpc-url $RPC --account <keystore>
