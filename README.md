@@ -18,6 +18,18 @@ Measured on mainnet, six managed Uniswap v3 vaults showed no significant skill o
 | Evidence | A study of 57 mainnet vaults, an attack on six scoring rules with mainnet data that chose Zenith's, and a replay of the circuit breaker on six of those vaults ([`evidence/`](evidence/)) |
 | Frontend | [zenith-hook.vercel.app](https://zenith-hook.vercel.app): the pool, the scoreboard, the breaker's race against the twin and the Reactive loop, live; mint, trade, deposit and curate from a wallet |
 
+## Partner integration: Reactive Network
+
+Zenith's settlement, circuit breaker and slash releases run on [Reactive Network](https://reactive.network), with no keeper bot of our own. It is live, not planned:
+
+- **What runs on Reactive.** [`ZenithReactive`](src/ZenithReactive.sol), deployed on Reactive Lasna at [`0xCdd9…a5f7`](https://lasna.reactscan.net/address/0xCdd97A3B6D5A4c1426aa6A92DC576443428Da5f7), subscribes to Reactive's Cron. Every 1,000 Lasna blocks it asks Reactive for a 5M-gas callback to [`ZenithKeeper`](src/ZenithKeeper.sol) on Unichain Sepolia.
+- **What the callback does.** The keeper visits every sleeve and does the one thing that is due: settle a finished period (pay the curator or slash its bond), trip the breaker, close an under-bonded sleeve, take a rebalancing step, or release a vested slash to depositors.
+- **Why it can be trusted.** The keeper accepts a call only from Reactive's callback proxy, and only when the proxy reports that our own reactive contract asked for it (built on [`reactive-lib-omni`](https://github.com/Reactive-Network/reactive-lib-omni)).
+- **Evidence.** Callbacks land on chain roughly every 18 minutes; the first on this deployment is [`0x085d…2e8`](https://sepolia.uniscan.xyz/tx/0x085d14ff62defa1085023c5aea47a917bb8ba0e279a333e9b41da526963632e8), sent by the callback proxy with the full 5,000,000 gas and using 362,064. The app's "Run by Reactive Network" section shows each one as it arrives.
+- **If Reactive stops.** Every keeper action is also a public function, so Zenith keeps working; anyone can run the same sweep.
+
+More in [Automation that has to run on someone else's network](#automation-that-has-to-run-on-someone-elses-network).
+
 ---
 
 ## Why
