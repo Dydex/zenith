@@ -361,6 +361,17 @@ cast call $HOOK "getSleeve(uint256)((address,uint128,uint128,uint128,uint128,boo
 cast call $HOOK "blockOpenPrice()(uint160,int24)" --rpc-url $RPC
 ```
 
+### Every function on a fork, with time moved forward
+
+A settlement happens once a week, which a demo cannot wait for. The app can run against a local fork of the live chain instead, where the clock can be moved forward:
+
+```bash
+anvil --fork-url https://sepolia.unichain.org                         # a local copy of the live deployment
+cd frontend && npm install && VITE_UNICHAIN_RPC=http://127.0.0.1:8545 npm run dev
+```
+
+Open the local address it prints and connect **Fork wallet**: it needs no browser extension and sends from anvil's test accounts. A panel in the corner switches between acting as a curator, a depositor, a trader or sleeve 1's live curator, and moves the fork's clock forward by an hour, a day or a week. Every action in the app then works as it does live, including settling a period, releasing a slash, and a curator stepping down and taking its bond back. Reactive Network does not reach a fork, so there you run the keeper with **Run the keeper yourself**. Nothing on the fork touches the live chain.
+
 ### Deploy your own
 
 ```bash
