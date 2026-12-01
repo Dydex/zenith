@@ -665,3 +665,29 @@
     font-size: 14px;
   }
 }
+
+/* Local fork controls: only rendered when the app runs against an anvil fork. */
+.fork-panel {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(280px, calc(100vw - 32px));
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--trip);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #0000001f;
+}
+.fork-panel select {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: 6px;
+}

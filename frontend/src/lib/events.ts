@@ -4,6 +4,7 @@ import { poolManagerAbi, zenithHookAbi, zenithKeeperAbi, zenithSettlerAbi } from
 import { deployment } from "../generated/deployment";
 import history from "../generated/history.json";
 import { unichainClient } from "./chains";
+import { isFork } from "./fork";
 import { poolId } from "./pool";
 
 /**
@@ -56,8 +57,10 @@ async function blockscoutPage(stream: Stream, from: bigint, to: bigint): Promise
 /** A range from the site's cached /api/logs function, or null where there is none. */
 async function cachedLogs(stream: Stream, from: bigint, to: bigint): Promise<RawLog[] | null> {
   if (typeof window === "undefined" || !window.location.protocol.startsWith("http")) return null;
+  // The deployed site serves it at its own origin; a local copy, such as one pointed at a fork, uses the deployed one.
+  const base = window.location.hostname === "zenith-hook.vercel.app" ? "" : "https://zenith-hook.vercel.app";
   try {
-    const res = await fetch(`/api/logs?source=${stream.source}&from=${from}&to=${to}`);
+    const res = await fetch(`${base}/api/logs?source=${stream.source}&from=${from}&to=${to}`);
     if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
     return ((await res.json()) as { logs: RawLog[] }).logs;
   } catch {
@@ -113,6 +116,8 @@ interface RawLog {
   transactionHash: Hex;
   data: Hex;
   topics: Hex[];
+  /** Blockscout's logs carry their block's time; the RPC's do not. */
+  timeStamp?: Hex;
 }
 
 function decode(stream: Stream, raw: RawLog, timestamp: (block: bigint) => number): ChainEvent | null {
@@ -126,11 +131,21 @@ function decode(stream: Stream, raw: RawLog, timestamp: (block: bigint) => numbe
       blockNumber,
       logIndex: Number(hexToBigInt(raw.logIndex)),
       transactionHash: raw.transactionHash,
-      timestamp: timestamp(blockNumber),
+      timestamp: raw.timeStamp ? Number(hexToBigInt(raw.timeStamp)) : timestamp(blockNumber),
     };
   } catch {
     return null; // an event this app does not use
   }
+}
+
+async function stampFromBlocks(raws: RawLog[]) {
+  const blocks = [...new Set(raws.filter((r) => !r.timeStamp).map((r) => r.blockNumber))];
+  const times = new Map(
+    await Promise.all(
+      blocks.map(async (b) => [b, (await unichainClient.getBlock({ blockNumber: hexToBigInt(b) })).timestamp] as const),
+    ),
+  );
+  for (const r of raws) if (!r.timeStamp) r.timeStamp = toHex(times.get(r.blockNumber)!);
 }
 
 const key = (e: ChainEvent) => `${e.transactionHash}:${e.logIndex}`;
@@ -177,6 +192,8 @@ export class EventLog {
       if (from > latest.number) continue;
       const batch: ChainEvent[] = [];
       const raws = await this.fetchRange(stream, from, latest.number);
+      // On a fork the clock can jump, so a block's time cannot be worked out from its number: ask for it.
+      if (isFork) await stampFromBlocks(raws);
       for (const raw of raws) {
         const e = decode(stream, raw, this.timestamp);
         if (e) batch.push(e);

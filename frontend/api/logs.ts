@@ -58,7 +58,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const json = (body: unknown, status: number, cache: string) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json", "cache-control": cache },
+    // Any origin may read it: a local copy of the app, pointed at a fork, uses the same cached ranges.
+    headers: { "content-type": "application/json", "cache-control": cache, "access-control-allow-origin": "*" },
   });
 
 async function head(): Promise<number> {
