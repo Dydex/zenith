@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { createWalletClient, custom, getAddress, numberToHex, type Address, type EIP1193Provider, type WalletClient } from "viem";
 
 import { unichain } from "../lib/chains";
+import { isFork } from "../lib/fork";
 
 /** A wallet announced through EIP-6963, or the legacy injected provider. */
 export interface WalletOption {
@@ -57,6 +58,8 @@ function useWalletOptions(): WalletOption[] {
     const publish = () => setOptions([...found.values()]);
     const onAnnounce = (event: Event) => {
       const { info, provider } = (event as CustomEvent<AnnounceDetail>).detail;
+      // On a fork only the fork wallet makes sense: an extension would send to the live chain, or nowhere.
+      if (isFork && info.rdns !== "zenith.fork") return;
       found.set(info.rdns || info.uuid, { id: info.rdns || info.uuid, name: info.name, icon: info.icon, provider });
       publish();
     };
@@ -65,7 +68,7 @@ function useWalletOptions(): WalletOption[] {
     // Wallets that predate EIP-6963 only inject window.ethereum.
     const legacy = setTimeout(() => {
       const injected = (window as { ethereum?: EIP1193Provider }).ethereum;
-      if (found.size === 0 && injected) {
+      if (!isFork && found.size === 0 && injected) {
         found.set("injected", { id: "injected", name: "Browser wallet", provider: injected });
         publish();
       }
@@ -99,10 +102,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  // Reconnect silently to the wallet used last time, if it still has this site's permission.
+  // Reconnect silently to the wallet used last time, if it still has this site's permission. On a fork, connect the
+  // fork wallet at once: it is the only one there.
   useEffect(() => {
     if (wallet) return;
-    const id = remembered();
+    const id = isFork ? "zenith.fork" : remembered();
     const option = options.find((o) => o.id === id);
     if (option) attach(option, false).catch(() => undefined);
   }, [options, wallet, attach]);
