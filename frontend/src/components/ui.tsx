@@ -1,13 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 
+import { chainClockOffset } from "../data/state";
 import { addressUrl } from "../lib/chains";
 import { shortAddress } from "../lib/format";
 
 /** The current time in seconds, ticking once a second. */
+/** The chain's current time, in seconds, ticking every second. */
 export function useNow(): number {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const chainNow = () => Math.floor(Date.now() / 1000) + chainClockOffset;
+  const [now, setNow] = useState(chainNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
+    const t = setInterval(() => setNow(chainNow()), 1000);
     return () => clearInterval(t);
   }, []);
   return now;

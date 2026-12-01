@@ -86,8 +86,15 @@ export interface ZenithState {
   keeperBalance: bigint;
 }
 
+/**
+ * How far the chain's clock runs ahead of this computer's, in seconds. Countdowns and vesting follow the chain: on the
+ * live network the two agree, but on a local fork whose clock has been moved forward they do not.
+ */
+export let chainClockOffset = 0;
+
 export async function readState(): Promise<ZenithState> {
   const block = await unichainClient.getBlock({ blockTag: "latest" });
+  chainClockOffset = Number(block.timestamp) - Math.floor(Date.now() / 1000);
   const blockNumber = block.number!;
   const head = await unichainClient.multicall({
     allowFailure: false,
