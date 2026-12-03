@@ -425,8 +425,8 @@ The reactive contract comes before the keeper because the keeper must know its a
 | Design | How it differs |
 | --- | --- |
 | Managed vaults on Uniswap v3 (Arrakis/G-UNI, Charm Alpha Vaults, Gamma/Visor) | A manager or a fixed strategy rebalances pooled capital, depositors are judged on total return, and the operator or protocol takes a cut of fees regardless of the result. The study above measures both. In Zenith the curator never holds the capital, is paid only on excess skill against a passive twin, and pays from a bond when it falls behind. |
-| Bunni v2 (Uniswap v4 hook) | Liquidity is shaped automatically by a liquidity density function and rebalanced by rules, not by a person. Nobody is paid for judgement, so there is nothing to score. Zenith is for the opposite case: a human curator making discretionary calls, paid only if they work. |
-| Auction-managed AMMs ([Adams, Moallemi, Reynolds and Robinson, 2024](https://arxiv.org/abs/2403.03367)) | Managers bid rent for the right to manage a pool, so pay is set by competition up front. Zenith pays after the fact, on measured excess against a twin, and takes from a bond when the result is negative. |
+| Bunni v2 (Uniswap v4 hook) | Liquidity is shaped automatically by a liquidity density function and rebalanced by rules, not by a person. Its auction-managed option lets a manager bid for the right to set the swap fee, but nobody chooses where the liquidity sits, so there is no placement to score. Zenith is for the opposite case: a human curator deciding where liquidity goes, paid only if those calls work. |
+| Auction-managed AMMs ([Adams, Moallemi, Reynolds and Robinson, 2024](https://arxiv.org/abs/2403.03367)) | Managers bid rent, paid to LPs, for the right to set a pool's swap fee and keep its fees, so their pay is set by competition up front. They choose the fee, not where liquidity sits. Zenith pays after the fact, on measured excess against a twin, and takes from a bond when the result is negative. |
 
 ## Repository
 
