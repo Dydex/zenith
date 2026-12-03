@@ -168,7 +168,7 @@ We attacked Zenith's own rules, and five attacks worked:
 | Spike the price to trip a sleeve's breaker | Fails inside the block: both values use the block-open price, which the hook's own swaps no longer move |
 | Sandwich the swap that rebalances a tripped sleeve | The swap only starts within 30 ticks of the block-open price and stops 100 ticks on |
 
-Every number is from the test of the same name. The full threat model, including what is argued but not tested, is in [`docs/threat-model.md`](docs/threat-model.md).
+Every current number is from the test of the same name; a figure from before a fix is what the same test showed on the earlier code. The full threat model, including what is argued but not tested, is in [`docs/threat-model.md`](docs/threat-model.md).
 
 ### What an external audit found
 
@@ -293,7 +293,7 @@ script/mutation.sh                                # plants 34 bugs, expects ever
 - **Attacks:** the thirteen attack tests above, the scoring tests for every no-skill strategy, the nine breaker tests, and nine regressions for the audit's findings ([`test/ZenithAuditFixes.t.sol`](test/ZenithAuditFixes.t.sol)).
 - **Mutation check:** [`script/mutation.sh`](script/mutation.sh) plants 34 bugs one at a time, such as a shared position salt, a one-wei fee skim, scoring against current liquidity, spot-price valuation, a checkpoint that skips the other sleeves, a deposit that outgrows the bond, an uncapped fee, a breaker that never trips, a tripped curator who can still shape, uncollected fees left out of a sleeve's value, and a reactive contract that trusts a lookalike Cron event. Eleven were added for the audit: one per fix, such as a checkpoint that does not record the block-open price or a tripped curator who can resume, and the gaps its own mutants showed, such as a slash larger than the bond or a release that does not advance. The tests catch all 34.
 - **Coverage:** 96.4% of lines, 95.7% of statements, 97.7% of functions and 85.2% of branches across `src/`, measured with Foundry 1.10.1 (`forge coverage --ir-minimum --report summary --no-match-coverage "(^test|^script|^lib/)"`).
-- **No admin.** The hook has no owner, no upgrade path and no pause, and every parameter is a constant. The initializer can bind one pool and set the settler once; the reactive contract's deployer can name its keeper once.
+- **No admin.** The hook has no owner, no upgrade path and no pause, and every parameter is a constant. The initializer can bind one pool and set the settler once. The reactive contract's deployer can name its keeper once, and can retire the reactive contract, which stops the automation and returns its REACT balance; every action it triggered stays a public function.
 
 Identity never comes from a hook callback's `sender`, which is the router. Deposits, shapes and bonds go through Zenith's own entry points and use `msg.sender`.
 
@@ -383,7 +383,7 @@ anvil --fork-url https://sepolia.unichain.org                         # a local 
 cd frontend && npm install && VITE_UNICHAIN_RPC=http://127.0.0.1:8545 npm run dev
 ```
 
-Open the local address it prints and connect **Fork wallet**: it needs no browser extension and sends from anvil's test accounts. A panel in the corner switches between acting as a curator, a depositor, a trader or sleeve 1's live curator, and moves the fork's clock forward by an hour, a day or a week. Every action in the app then works as it does live, including settling a period, releasing a slash, and a curator stepping down and taking its bond back. Reactive Network does not reach a fork, so there you run the keeper with **Run the keeper yourself**. Nothing on the fork touches the live chain.
+Open the local address it prints. The app connects its own **Fork wallet** at once, the only wallet it offers on a fork: it needs no browser extension and sends from anvil's test accounts. A panel in the corner switches between acting as a curator, a depositor, a trader or sleeve 1's live curator, and moves the fork's clock forward by an hour, a day or a week. Every action in the app then works as it does live, including settling a period, releasing a slash, and a curator stepping down and taking its bond back. Reactive Network does not reach a fork, so there you run the keeper with **Run the keeper yourself**. Nothing on the fork touches the live chain.
 
 ### Deploy your own
 
@@ -440,7 +440,7 @@ The reactive contract comes before the keeper because the keeper must know its a
 | [`test/`](test/) | Unit, fuzz, twin-position, scoring, settlement, attack, breaker, Reactive, gas and invariant suites |
 | [`script/`](script/) | Deploy, demo, the three Reactive steps, and the mutation check |
 | [`deployments/`](deployments/) | Live addresses, the first deployment and the replaced legacy Reactive contracts |
-| [`frontend/`](frontend/) | The app: Vite, React and viem, reading the contracts directly with no indexer |
+| [`frontend/`](frontend/) | The app: Vite, React and viem. State is read from the contracts directly; event history comes from Blockscout's API through a cached function on the site, and the newest blocks from the RPC |
 | [`evidence/`](evidence/) | The mainnet vault study, the scoring-rule attack and the breaker replay, in standard-library Python, reproducible offline |
 | [`docs/threat-model.md`](docs/threat-model.md) | Every attack considered, tested or argued, and the known limits |
 
